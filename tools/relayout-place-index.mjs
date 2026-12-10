@@ -12,12 +12,19 @@
 import { createHash } from "node:crypto";
 import * as prefixshards from "prefixshards";
 import { build } from "prefixshards/build";
-import { placeKey } from "../js/core/places.js";
-import { currentPointer, localPlacesFetch } from "./local-places.mjs";
+import { execFileSync } from "node:child_process";
+import { PLACES, placeKey } from "../src/places.js";
 import { writeIndex } from "./place-index.mjs";
 
-const pointer = currentPointer();
-const fetch = localPlacesFetch(null, { pointer });
+// The published index, whole, read from memory as the bucket would serve it.
+const pointer = JSON.parse(execFileSync("curl", ["-sSf", "-H", "Cache-Control: no-cache", PLACES], { encoding: "utf8" }));
+const bytes0 = execFileSync("curl", ["-sSf", pointer.url], { maxBuffer: 1 << 30 });
+const fetch = async (url, init) => {
+  const m = /^bytes=(\d+)-(\d+)$/.exec(init?.headers?.Range ?? "");
+  if (!m) return new Response(bytes0);
+  const a = Number(m[1]), b = Math.min(Number(m[2]), bytes0.length - 1);
+  return new Response(bytes0.subarray(a, b + 1), { status: 206, headers: { "content-range": `bytes ${a}-${b}/${bytes0.length}` } });
+};
 const magic = new TextDecoder().decode(await (await fetch(pointer.url, { headers: { Range: "bytes=0-3" } })).arrayBuffer());
 
 if (magic !== "PSHD") throw new Error(`${pointer.url} isn't a prefixshards file`);

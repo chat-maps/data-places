@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { writeBoundaries } from "../tools/boundaries.mjs";
-import { readHeader, readFeature, featureOffsets } from "../js/core/fgb.js";
+import { readHeader, readFeature, featureOffsets } from "../src/fgb.js";
 
 const box = (w, s, e, n) => `ST_GeomFromText('POLYGON((${w} ${s}, ${e} ${s}, ${e} ${n}, ${w} ${n}, ${w} ${s}))')`;
 

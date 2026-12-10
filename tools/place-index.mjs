@@ -1,21 +1,21 @@
 // Writes the place index from place rows, for tools/build-places-osm.mjs:
 // one prefixshards file (chat-maps/prefixshards) of index lines, keyed by place name,
-// ranked by how well known a place is. See js/core/places.js for the line
+// ranked by how well known a place is. See src/places.js for the line
 // format.
 //
 // The file is too big for the repo and for the site's static files, so it
 // lives in the chat-maps R2 bucket at site/places/places-<hash>.bin (the hash
 // is of its bytes, so each build gets its own address), and the pointer
-// site/places/latest.json (PLACES in js/core/places.js) points the site at
-// the current one. writeIndex uploads them like tools/media.mjs does.
+// site/places/latest.json (PLACES in src/places.js) points the site at
+// the current one. writeIndex uploads them through tools/upload.mjs.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { build } from "prefixshards/build";
-import { KINDS, placeKey } from "../js/core/places.js";
+import { KINDS, placeKey } from "../src/places.js";
 import { shortNameLines } from "./place-names.mjs";
-import { PUBLIC, upload } from "./media.mjs";
+import { PUBLIC, upload } from "./upload.mjs";
 
 const round = (x) => Math.round(Number(x) * 1e3) / 1e3;
 const qBucket = (q) => (q ? Math.max(1, Math.floor(Math.log10(Number(q)) * 3)) : 0);
@@ -51,7 +51,7 @@ export function rowLine(r) {
 }
 
 // The rank the index's summaries keep the best of, for short queries:
-// js/core/places.js scores by the same buckets.
+// The app's search (chat-maps/website js/core/places.js) scores by the same buckets.
 const rank = (line) => {
   const c = line.split("\t");
   return Number(c[5]) * 10 + Number(c[6]) * 3;

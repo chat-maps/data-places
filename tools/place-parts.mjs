@@ -1,4 +1,4 @@
-// The parts of places in the place index (issue #4): districts,
+// The parts of places in the place index (issue chat-maps/website#4): districts,
 // neighbourhoods, suburbs, quarters, boroughs and wards, so "bike lanes in
 // Leslieville" finds Leslieville. For tools/build-places-osm.mjs, after the
 // boundary file's tables (tools/boundaries.mjs: bsub, the parts, and

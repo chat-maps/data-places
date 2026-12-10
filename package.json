@@ -1,0 +1,24 @@
+{
+  "name": "data-places",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chat Maps' place index and boundary file, built from OpenStreetMap; and the readers for their formats",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./places": "./src/places.js",
+    "./fgb": "./src/fgb.js",
+    "./boundary-index": "./tools/boundaries.mjs"
+  },
+  "files": ["src", "tools/boundaries.mjs"],
+  "scripts": {
+    "build": "node tools/build-places-osm.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": { "node": ">=22" },
+  "devDependencies": {
+    "@duckdb/node-api": "^2.0.1-r.1",
+    "flatgeobuf": "4.7.0",
+    "prefixshards": "https://codeload.github.com/chat-maps/prefixshards/tar.gz/cdcb64cec65e63883f54f2004291b8cae5979915"
+  }
+}

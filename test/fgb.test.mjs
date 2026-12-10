@@ -1,16 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readHeader, readFeature, featureOffsets, indexBytes } from "../js/core/fgb.js";
+import { readHeader, readFeature, featureOffsets, indexBytes } from "../src/fgb.js";
 import { boundaryIndex } from "../tools/boundaries.mjs";
 
 // Written by DuckDB's GDAL FlatGeobuf driver, as the boundary build writes
-// (a polygon with a hole, a multipolygon, an empty field); see issue #67.
+// (a polygon with a hole, a multipolygon, an empty field); see issue chat-maps/website#67.
 const file = new URL("./fixtures/boundaries-sample.fgb", import.meta.url).pathname;
 const bytes = new Uint8Array(readFileSync(file));
 const read = (o, n) => bytes.subarray(o, o + n);
-// (A UMD build that sets globalThis.flatgeobuf, as js/plugins/census reads it.)
-await import("../js/lib/flatgeobuf-geojson.min.js");
+// (A UMD build that sets globalThis.flatgeobuf, as the app's census plugin reads it.)
+await import(new URL("../node_modules/flatgeobuf/dist/flatgeobuf-geojson.min.js", import.meta.url));
 const { flatgeobuf } = globalThis;
 
 test("the header: columns in order, the count, where features start", () => {

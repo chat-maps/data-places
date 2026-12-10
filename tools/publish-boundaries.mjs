@@ -1,11 +1,11 @@
-// Publishes the boundary file (issue #67) to the chat-maps R2 bucket:
+// Publishes the boundary file (issue chat-maps/website#67) to the chat-maps R2 bucket:
 //
 //   node tools/publish-boundaries.mjs [DIR]     (default out/boundaries/)
 //
 // DIR holds a build (tools/boundaries.mjs): boundaries.fgb, boundaries.idx
 // and boundaries.json, the pointer, which names them as published:
 // boundaries-<hash>.fgb and .idx. The .fgb (2.9 GB) is too big for the upload
-// proxy (tools/media.mjs: one request per file), so this uploads the files in
+// proxy (tools/upload.mjs: one request per file), so this uploads the files in
 // 50 MB parts to site/boundaries/parts/, with their SHA-256 sums, and starts
 // the "Boundary file" workflow (.github/workflows/boundaries.yml). That joins
 // the parts, checks the sums, publishes the build's files and then the
@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { upload } from "./media.mjs";
+import { upload } from "./upload.mjs";
 
 const PART = 50 * 1024 * 1024;
 const dir = process.argv[2] || new URL("../out/boundaries/", import.meta.url).pathname;
