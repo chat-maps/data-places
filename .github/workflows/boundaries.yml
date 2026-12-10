@@ -1,4 +1,4 @@
-# The boundary file (issue #67): joins the parts tools/publish-boundaries.mjs
+# The boundary file (issue chat-maps/website#67): joins the parts tools/publish-boundaries.mjs
 # uploaded to site/boundaries/parts/ (the upload proxy takes one request per
 # file, too small for 2.9 GB), checks them against their SHA-256 sums, and
 # publishes the build: its boundaries-<hash>.fgb and .idx, then the pointer

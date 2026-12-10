@@ -3,7 +3,7 @@
 // tools/place-index.mjs to also index such places under the short name, so
 // search (which finds places by the start of their name) finds them.
 
-import { normalize } from "../js/core/places.js";
+import { normalize } from "../src/places.js";
 
 // Longest first, so "Rural Municipality of" wins over "Municipality of".
 const PREFIXES = [
@@ -26,7 +26,7 @@ export function shortName(name) {
  * the same place under its short name. Skipped when another place in the same
  * region already has that name (Region of Waterloo stays out of "Waterloo",
  * Ontario, where the city is). Lines come out best known first.
- * @param {string[]} lines  index lines, see js/core/places.js
+ * @param {string[]} lines  index lines, see src/places.js
  * @returns {string[]}
  */
 export function shortNameLines(lines) {

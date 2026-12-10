@@ -1,5 +1,5 @@
 // Builds the place index from OpenStreetMap alone (plus Wikidata QRank for
-// ranking). It replaced a build from Overture Maps divisions. Issue #1.
+// ranking). It replaced a build from Overture Maps divisions. Issue chat-maps/website#1.
 //
 //   node tools/build-places-osm.mjs [--pbf FILE] [--out DIR] [--boundaries-out DIR] [--cache DIR] [--osmium PATH] [--no-upload]
 //
@@ -38,7 +38,7 @@
 // For each: its kind (country, region, county, municipality, city, town, …),
 // its region and country by containment (the "Ontario, Canada" shown in
 // search), its bounding box, population and QRank. Line format: see
-// js/core/places.js. ODbL, © OpenStreetMap contributors; QRank is
+// src/places.js. ODbL, © OpenStreetMap contributors; QRank is
 // CC0.
 
 import { DuckDBInstance } from "@duckdb/node-api";
@@ -409,7 +409,7 @@ GROUP BY 1`);
 
 // Destinations that can be the map's area as a place can: ski areas,
 // universities, parks and protected areas ("ski runs at Whistler Blackcomb",
-// "add ubc"; issues #31, #32, #9). A national park is a park.
+// "add ubc"; issues chat-maps/website#31, chat-maps/website#32, chat-maps/website#9). A national park is a park.
 step("reading destinations…");
 await run(`
 CREATE OR REPLACE TABLE d AS
@@ -510,7 +510,7 @@ SELECT dk.osm, n.name, CASE WHEN n.main THEN dk.name_en END, dk.kind, dp.region,
   ST_XMin(dk.g), ST_YMin(dk.g), ST_XMax(dk.g), ST_YMax(dk.g), dp.town
 FROM dk JOIN d_parents dp USING (osm),
   LATERAL (SELECT dk.name AS name, true AS main UNION ALL SELECT unnest(dk.aliases), false) n`);
-// The places' polygons, for the app's outlines and anyone else (issue #67):
+// The places' polygons, for the app's outlines and anyone else (issue chat-maps/website#67):
 // written to --boundaries-out, not uploaded (see tools/boundaries.mjs).
 mkdirSync(boundariesDir, { recursive: true });
 await writeBoundaries({ run, all, step, outDir: boundariesDir });

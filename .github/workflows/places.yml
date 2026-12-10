@@ -1,4 +1,4 @@
-# Place index and boundary file (issues #1, #67): the full build from
+# Place index and boundary file (issues chat-maps/website#1, chat-maps/website#67): the full build from
 # OpenStreetMap, tools/build-places-osm.mjs, run here so it doesn't depend
 # on anyone's machine. Uploads the place index to the chat-maps R2 bucket,
 # then its pointer, site/places/latest.json, which switches the site to it;

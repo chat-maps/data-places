@@ -1,4 +1,4 @@
-// The boundary file (issue #67): the polygons of the places in the place
+// The boundary file (issue chat-maps/website#67): the polygons of the places in the place
 // index that have one, for the app's outlines and for anyone else.
 //
 //   boundaries.json   the pointer: which files make up the current build
@@ -26,7 +26,7 @@
 //
 // Built from the place build's tables (tools/build-places-osm.mjs): b, the
 // admin places and settlements, dk, the destinations, and from rels and
-// shape, the parts of places that aren't places themselves (issue #4):
+// shape, the parts of places that aren't places themselves (issue chat-maps/website#4):
 // districts, wards and neighbourhoods; members, the ways they're drawn
 // with, for neighbours. ODbL, © OpenStreetMap contributors.
 //
@@ -39,7 +39,7 @@
 import { openSync, readSync, closeSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { featureOffsets, readHeader } from "../js/core/fgb.js";
+import { featureOffsets, readHeader } from "../src/fgb.js";
 
 /** About 10 m, in degrees. */
 export const TOLERANCE = 0.0001;
@@ -54,7 +54,7 @@ const PART_PLACES = "['borough', 'suburb', 'quarter', 'neighbourhood', 'ward']";
 export async function writeBoundaries({ run, all, step, outDir }) {
   step("boundaries: gathering…");
   // Also the admin boundaries with a country code (ISO 3166-1) that the place
-  // index leaves out, as parents of the places inside them (issue #7: a
+  // index leaves out, as parents of the places inside them (issue chat-maps/website#7: a
   // shop's or a map's country): Hong Kong's and Åland's level 3, which share
   // their place node with the level 4 the index keeps, and Western Sahara,
   // with no level.
@@ -135,7 +135,7 @@ CREATE OR REPLACE TABLE blabel AS
 SELECT 'r' || r.oid AS osm, coalesce(l.g, c.g) AS pt
 FROM rels r LEFT JOIN pts l ON l.oid = r.label LEFT JOIN pts c ON c.oid = r.centre
 WHERE l.oid IS NOT NULL OR c.oid IS NOT NULL`);
-  // A town's sets of parts (issue #4): for each set (an admin level, or the
+  // A town's sets of parts (issue chat-maps/website#4): for each set (an admin level, or the
   // places drawn as areas), the parts inside it whatever their nearest parent
   // (Toronto's wards cut across its former cities, so its children mix both),
   // their usual kind, and how much of the town they cover (a few scattered
