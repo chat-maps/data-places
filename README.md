@@ -1,6 +1,6 @@
 # data-places
 
-[Chat Maps](https://maps.cldellow.com)' place index (search as you type) and boundary file (places' outlines), both built from OpenStreetMap in one pass. Also the readers for their formats, which [chat-maps/website](https://github.com/chat-maps/website) depends on so that the app and the builder agree on them.
+[Chat Maps](https://www.furfle.com)' place index (search as you type) and boundary file (places' outlines), both built from OpenStreetMap in one pass. Also the readers for their formats, which [chat-maps/website](https://github.com/chat-maps/website) depends on so that the app and the builder agree on them.
 
 ## What's here
 
