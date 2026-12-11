@@ -1,7 +1,7 @@
 # Place index and boundary file (issues chat-maps/website#1, chat-maps/website#67): the full build from
 # OpenStreetMap, tools/build-places-osm.mjs, run here so it doesn't depend
-# on anyone's machine. Uploads the place index to the chat-maps R2 bucket,
-# then its pointer, site/places/latest.json, which switches the site to it;
+# on anyone's machine. Uploads the place index and every place as a table
+# (places-<hash>.tsv.gz) to the chat-maps R2 bucket, then their pointer, site/places/latest.json, which switches the site to it;
 # and publishes the boundary file the same way unless asked not to. Run by
 # hand.
 name: Place index
@@ -70,9 +70,12 @@ jobs:
       - name: Publish the place index
         run: |
           set -euo pipefail
-          file=$(ls "$WORK"/places/places-*.bin)
           site="s3://$BUCKET/site/places"
-          aws s3 cp "$file" "$site/$(basename "$file")" --content-type application/octet-stream --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          # The index, and every place as a table; both named in the pointer.
+          for name in $(jq -r '.url, .tsv' "$WORK/places/places.json"); do
+            case "$name" in *.bin) type=application/octet-stream ;; *) type=application/gzip ;; esac
+            aws s3 cp "$WORK/places/$name" "$site/$name" --content-type "$type" --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          done
           # The pointer last: a reader never sees it name a file not yet there.
           aws s3 cp "$WORK/places/places.json" "$site/latest.json" --content-type application/json --cache-control no-cache --endpoint-url "$R2_ENDPOINT" --only-show-errors
           cat "$WORK/places/places.json"

@@ -6,9 +6,9 @@
 #
 #   tools/publish-boundaries-r2.sh DIR
 #
-# DIR holds boundaries.json, the pointer, and the build's .fgb and .idx, under
-# the names the pointer gives them (boundaries-<version>.fgb) or as the build
-# writes them (boundaries.fgb). Uploads those, then the pointer (a reader
+# DIR holds boundaries.json, the pointer, and the build's .fgb, .idx and
+# .parquet, under the names the pointer gives them (boundaries-<version>.fgb)
+# or as the build writes them (boundaries.fgb). Uploads those, then the pointer (a reader
 # never sees a pointer to files not yet there), then deletes builds older
 # than the one before (pages open since then may still read it).
 set -euo pipefail
@@ -18,8 +18,9 @@ s3() { aws s3 "$@" --endpoint-url "$R2_ENDPOINT" --only-show-errors; }
 
 previous=$(aws s3 cp "$site/boundaries.json" - --endpoint-url "$R2_ENDPOINT" 2>/dev/null | jq -r '.version // empty' || true)
 current=$(jq -r .version "$dir/boundaries.json")
-for ext in fgb idx; do
-  name=$(jq -r ".$ext" "$dir/boundaries.json")
+for ext in fgb idx parquet; do
+  name=$(jq -r ".$ext // empty" "$dir/boundaries.json")
+  [ -n "$name" ] || continue
   file="$dir/$name"
   [ -f "$file" ] || file="$dir/boundaries.$ext"
   s3 cp "$file" "$site/$name" --content-type application/octet-stream

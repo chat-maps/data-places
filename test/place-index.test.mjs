@@ -1,0 +1,83 @@
+// tools/place-index.mjs: index lines, local names, the table of every place and the pointer.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DuckDBInstance } from "@duckdb/node-api";
+import { placeLine, indexLines, exportPlaces, writeIndex } from "../tools/place-index.mjs";
+import { parsePlace } from "../src/places.js";
+
+const row = (o) => ({ name_en: null, kind: "city", town: null, region: "Bavaria", country: "Germany", w: 11.36, s: 48.06, e: 11.72, n: 48.25, qrank: 1e6, population: 1.5e6, wikidata: null, ...o });
+
+test("a line has its Wikidata item and display name at the end; empty ones are left off", () => {
+  const base = { osm: "r1", name: "Munich", kind: "city", context: "Bavaria, Germany", bbox: [11.36, 48.06, 11.72, 48.25], qrank: 1e6, population: 1.5e6 };
+  assert.equal(placeLine(base), "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,11.72,48.25\t18\t12");
+  assert.equal(placeLine({ ...base, wikidata: "Q1726" }), "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,11.72,48.25\t18\t12\tQ1726");
+  assert.equal(placeLine({ ...base, name: "München", display: "Munich" }), "r1\tMünchen\t8\tBavaria, Germany\t11.36,48.06,11.72,48.25\t18\t12\t\tMunich");
+});
+
+test("a line is read with or without the new columns", () => {
+  const old = parsePlace("r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,11.72,48.25\t18\t12");
+  assert.equal(old.wikidata, "");
+  assert.equal(old.display, "");
+  const alias = parsePlace("r1\tMünchen\t8\tBavaria, Germany\t11.36,48.06,11.72,48.25\t18\t12\tQ1726\tMunich");
+  assert.deepEqual([alias.name, alias.kind, alias.wikidata, alias.display], ["München", "city", "Q1726", "Munich"]);
+  // Columns added after these are ignored.
+  assert.equal(parsePlace("r1\tMunich\t8\t\t0,0,1,1\t0\t0\tQ1\t\tlater").wikidata, "Q1");
+});
+
+test("a place is also listed under its local name, showing its English one", () => {
+  const lines = indexLines([
+    row({ osm: "r1", name: "München", name_en: "Munich", wikidata: "Q1726" }),
+    // Same name but for accents: no second line.
+    row({ osm: "r2", name: "Zürich", name_en: "Zurich" }),
+    // No English name: one line.
+    row({ osm: "r3", name: "Augsburg" }),
+    // Another script.
+    row({ osm: "r4", name: "東京都", name_en: "Tokyo" }),
+    // Already listed under its local name (another of its rows): no copy.
+    row({ osm: "r5", name: "Wien", name_en: "Vienna" }),
+    row({ osm: "r5", name: "Wien", alias: true }),
+  ]).map(parsePlace).map((p) => [p.osm, p.name, p.display, p.wikidata]);
+  assert.deepEqual(lines, [
+    ["r1", "Munich", "", "Q1726"],
+    ["r2", "Zurich", "", ""],
+    ["r3", "Augsburg", "", ""],
+    ["r4", "Tokyo", "", ""],
+    ["r5", "Vienna", "", ""],
+    ["r5", "Wien", "", ""],
+    ["r1", "München", "Munich", "Q1726"],
+    ["r4", "東京都", "Tokyo", ""],
+  ]);
+});
+
+test("every place as a table, a row each, and a pointer that names the files relative to itself", async () => {
+  const db = await (await DuckDBInstance.create(":memory:")).connect();
+  const run = (s) => db.run(s);
+  await run(`CREATE TABLE out (osm VARCHAR, name VARCHAR, name_en VARCHAR, kind VARCHAR, region VARCHAR, country VARCHAR, population BIGINT, qrank BIGINT, w DOUBLE, s DOUBLE, e DOUBLE, n DOUBLE, town VARCHAR, wikidata VARCHAR, alias BOOLEAN)`);
+  await run(`INSERT INTO out VALUES
+    ('r2', 'Wien', 'Vienna', 'city', NULL, 'Austria', 1900000, NULL, 16.18, 48.12, 16.58, 48.32, NULL, 'Q1741', false),
+    ('r1', 'München', 'Munich', 'city', 'Bavaria', 'Germany', 1500000, 900000, 11.360789, 48.061602, 11.722879, 48.248116, NULL, 'Q1726', false),
+    ('r1', 'Landeshauptstadt München', NULL, 'city', 'Bavaria', 'Germany', 1500000, 900000, 11.36, 48.06, 11.72, 48.25, NULL, 'Q1726', true)`);
+  const dir = mkdtempSync(join(tmpdir(), "places-"));
+  try {
+    await exportPlaces(run, join(dir, "places.tsv.gz"));
+    const tsv = gunzipSync(readFileSync(join(dir, "places.tsv.gz"))).toString().trim().split("\n").map((l) => l.split("\t"));
+    assert.deepEqual(tsv, [
+      ["osm", "wikidata", "name", "name_en", "kind", "town", "region", "country", "population", "qrank", "w", "s", "e", "n"],
+      ["r1", "Q1726", "München", "Munich", "city", "", "Bavaria", "Germany", "1500000", "900000", "11.36079", "48.0616", "11.72288", "48.24812"],
+      ["r2", "Q1741", "Wien", "Vienna", "city", "", "", "Austria", "1900000", "", "16.18", "48.12", "16.58", "48.32"],
+    ]);
+
+    writeIndex({ bytes: new Uint8Array([1, 2, 3]), name: "places-abc.bin" }, dir, { source: "osm", timestamp: "2026-12-01" },
+      { upload: false, tsv: join(dir, "places.tsv.gz") });
+    const pointer = JSON.parse(readFileSync(join(dir, "places.json"), "utf8"));
+    assert.deepEqual(pointer, { url: "places-abc.bin", source: "osm", timestamp: "2026-12-01", tsv: "places-abc.tsv.gz" });
+    assert.ok(existsSync(join(dir, "places-abc.tsv.gz")));
+    assert.equal(new URL(pointer.url, "https://files.furfle.com/site/places/latest.json").href, "https://files.furfle.com/site/places/places-abc.bin");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

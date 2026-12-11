@@ -34,7 +34,7 @@ ctx AS (
     first(o.country ORDER BY up.i) AS country
   FROM up JOIN out o ON o.osm = up.par GROUP BY 1)
 SELECT s.osm, s.name, s.name_en, s.kind, coalesce(c.town_region, c.region), c.country, s.population, s.qrank,
-  ST_XMin(s.g), ST_YMin(s.g), ST_XMax(s.g), ST_YMax(s.g), c.town
+  ST_XMin(s.g), ST_YMin(s.g), ST_XMax(s.g), ST_YMax(s.g), c.town, s.wikidata, false
 FROM bsub s LEFT JOIN ctx c USING (osm)
 WHERE NOT regexp_matches(lower(coalesce(s.name_en, s.name)), '${JUNK}')
   -- (A district named as its town, "Kitchener" in Kitchener, is the town to anyone searching.)

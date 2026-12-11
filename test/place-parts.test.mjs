@@ -10,15 +10,15 @@ test("parts are places too, in their town's context; numbered units and parts na
   const db = await (await DuckDBInstance.create(":memory:")).connect();
   await db.run("LOAD spatial");
   const run = (s) => db.run(s);
-  await run(`CREATE TABLE out (osm VARCHAR, name VARCHAR, name_en VARCHAR, kind VARCHAR, region VARCHAR, country VARCHAR, population BIGINT, qrank BIGINT, w DOUBLE, s DOUBLE, e DOUBLE, n DOUBLE, town VARCHAR)`);
+  await run(`CREATE TABLE out (osm VARCHAR, name VARCHAR, name_en VARCHAR, kind VARCHAR, region VARCHAR, country VARCHAR, population BIGINT, qrank BIGINT, w DOUBLE, s DOUBLE, e DOUBLE, n DOUBLE, town VARCHAR, wikidata VARCHAR, alias BOOLEAN)`);
   await run(`INSERT INTO out VALUES
-    ('r1', 'Toronto', NULL, 'city', 'Ontario', 'Canada', 2700000, 100, 0, 0, 4, 4, NULL),
-    ('r2', 'Ontario', NULL, 'region', NULL, 'Canada', NULL, NULL, 0, 0, 9, 9, NULL),
-    ('r3', 'Rural County', NULL, 'county', 'Ontario', 'Canada', NULL, NULL, 5, 5, 9, 9, NULL),
-    ('r4', 'Lake Township', NULL, 'locality', 'Ontario', 'Canada', NULL, NULL, 0, 0, 2, 2, NULL)`);
+    ('r1', 'Toronto', NULL, 'city', 'Ontario', 'Canada', 2700000, 100, 0, 0, 4, 4, NULL, 'Q172', false),
+    ('r2', 'Ontario', NULL, 'region', NULL, 'Canada', NULL, NULL, 0, 0, 9, 9, NULL, NULL, false),
+    ('r3', 'Rural County', NULL, 'county', 'Ontario', 'Canada', NULL, NULL, 5, 5, 9, 9, NULL, NULL, false),
+    ('r4', 'Lake Township', NULL, 'locality', 'Ontario', 'Canada', NULL, NULL, 0, 0, 2, 2, NULL, NULL, false)`);
   await run(`CREATE TABLE bsub (osm VARCHAR, name VARCHAR, name_en VARCHAR, kind VARCHAR, admin_level INTEGER, wikidata VARCHAR, population BIGINT, qrank BIGINT, g GEOMETRY, area DOUBLE, sset VARCHAR)`);
   await run(`INSERT INTO bsub VALUES
-    ('r10', 'North York', NULL, 'district', 8, NULL, NULL, NULL, ${box(0, 2, 4, 4)}, 8, 'L8'),
+    ('r10', 'North York', NULL, 'district', 8, 'Q1088116', NULL, NULL, ${box(0, 2, 4, 4)}, 8, 'L8'),
     ('r11', 'Leslieville', NULL, 'neighbourhood', 10, NULL, NULL, NULL, ${box(3, 0, 4, 1)}, 1, 'L10'),
     ('r12', 'RW 01', NULL, 'district', 10, NULL, NULL, NULL, ${box(1, 1, 2, 2)}, 1, 'L10'),
     ('r13', 'Toronto', NULL, 'district', 9, NULL, NULL, NULL, ${box(0, 0, 4, 4)}, 16, 'L9'),
@@ -45,4 +45,7 @@ test("parts are places too, in their town's context; numbered units and parts na
   // Again (a rerun on a build's tables): the same rows, not twice.
   await insertParts({ run });
   assert.deepEqual(await rows(), want);
+  // With its Wikidata item; a place under its own name, not another.
+  const [r10] = (await db.runAndReadAll(`SELECT wikidata, alias FROM out WHERE osm = 'r10'`)).getRowObjectsJson();
+  assert.deepEqual(r10, { wikidata: "Q1088116", alias: false });
 });
