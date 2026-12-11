@@ -30,7 +30,7 @@ node tools/build-places-osm.mjs --cache DIR --no-upload
 The **Place index** workflow (run by hand) builds both files on a GitHub arm runner, then publishes them to the chat-maps R2 bucket:
 
 1. **Place index:** the index file goes to `site/places/places-<hash>.bin` and every place as a table to `places-<hash>.tsv.gz`, then the pointer `site/places/latest.json` (`{ url, tsv, source, timestamp }`). Writing the pointer switches the site.
-2. **Boundary file:** unless you untick it, `boundaries-<hash>.fgb`, `.parquet` and `.idx` go to `site/boundaries/`, then the pointer `boundaries.json`. Builds older than the previous one are deleted.
+2. **Boundary file:** unless you untick it, `boundaries-<hash>.fgb` and `.idx` go to `site/boundaries/`, then the pointer `boundaries.json`. Builds older than the previous one are deleted.
 
 Pointers name their files relative to themselves (`places-<hash>.bin`, not a full URL), so a copy of the folder works anywhere. Resolve them with `new URL(name, pointerUrl)`.
 
@@ -69,11 +69,10 @@ Places and boundaries share one id style: the OSM type's first letter and its id
 
 ## The boundary file
 
-The file is the polygons of the places in the index that have one, plus parts of places (districts, wards, neighbourhoods). It's published as four files:
+The file is the polygons of the places in the index that have one, plus parts of places (districts, wards, neighbourhoods). It's published as three files:
 
 - **`boundaries.json`, the pointer:** names the current build's files and lists the id index's pages.
 - **`boundaries-<hash>.fgb`:** a FlatGeobuf with a spatial index. Polygons are simplified to about 10 m.
-- **`boundaries-<hash>.parquet`:** the same features as GeoParquet, sorted by Wikidata item, then id, in row groups of 10,000. DuckDB, Python or R can query it over HTTP and read only the row groups a lookup needs, for example `SELECT * FROM 'https://…/boundaries-<hash>.parquet' WHERE wikidata IN ('Q64', 'Q1726')`.
 - **`boundaries-<hash>.idx`:** a line per feature, `<osm>\t<offset>\t<length>`, sorted by id and cut into 16 KB pages. Finding one outline is one read of a page plus one of the feature.
 
 Each feature has:

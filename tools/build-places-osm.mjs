@@ -7,8 +7,7 @@
 // (places-<hash>.tsv.gz) into --out (default out/places/), uploads them to the
 // chat-maps R2 bucket and points site/places/latest.json at them; see
 // tools/place-index.mjs. --no-upload stops after writing the files.
-// Also writes the boundary file (boundaries.fgb, boundaries.parquet,
-// boundaries.idx and the pointer boundaries.json) into
+// Also writes the boundary file (boundaries.fgb, boundaries.idx and the pointer boundaries.json) into
 // --boundaries-out (default out/boundaries/); see tools/boundaries.mjs.
 //
 // Input: the filtered planet extract on R2 (pbfs/chatmaps-areas.osm.pbf, about

@@ -54,7 +54,7 @@ test("the boundary file has districts and neighbourhoods, with parents and neigh
 
   const dir = mkdtempSync(join(tmpdir(), "bnd-"));
   try {
-    const { fgb, parquet, pointer } = await writeBoundaries({ run, all: async (s) => (await db.runAndReadAll(s)).getRowObjectsJson(), step: () => {}, outDir: dir });
+    const { fgb } = await writeBoundaries({ run, all: async (s) => (await db.runAndReadAll(s)).getRowObjectsJson(), step: () => {}, outDir: dir });
     const bytes = new Uint8Array(readFileSync(fgb));
     const header = readHeader(bytes);
     const read = (o, l) => bytes.subarray(o, o + l);
@@ -108,17 +108,6 @@ test("the boundary file has districts and neighbourhoods, with parents and neigh
     assert.equal(f.r2.label_lon, undefined);
     assert.deepEqual(list("r2", "sets"), []);
     assert.deepEqual(list("r10", "sets"), []);
-
-    // The same features as GeoParquet, sorted by Wikidata item, then id;
-    // named in the pointer for the build.
-    assert.equal(pointer.parquet, `boundaries-${pointer.version}.parquet`);
-    const pq = (await db.runAndReadAll(`SELECT osm, wikidata, ST_AsText(geom) AS wkt FROM read_parquet('${parquet}')`)).getRowObjectsJson();
-    assert.deepEqual(pq.map((r) => r.osm), ["r1", "r10", "r11", "r12", "r13", "r16", "r2", "r30", "w20"]);
-    assert.equal(pq[0].wikidata, "Q1");
-    assert.equal(pq[0].wkt, "POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0))");
-    // GeoParquet's metadata, so GDAL, GeoPandas and the like see a geometry column.
-    const [{ geo }] = (await db.runAndReadAll(`SELECT decode(value) AS geo FROM parquet_kv_metadata('${parquet}') WHERE decode(key) = 'geo'`)).getRowObjectsJson();
-    assert.equal(JSON.parse(geo).primary_column, "geom");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

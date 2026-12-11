@@ -2,8 +2,8 @@
 //
 //   node tools/publish-boundaries.mjs [DIR]     (default out/boundaries/)
 //
-// DIR holds a build (tools/boundaries.mjs): boundaries.fgb, boundaries.idx,
-// boundaries.parquet and boundaries.json, the pointer, which names them as published:
+// DIR holds a build (tools/boundaries.mjs): boundaries.fgb, boundaries.idx
+// and boundaries.json, the pointer, which names them as published:
 // boundaries-<hash>.fgb and .idx. The .fgb (2.9 GB) is too big for the upload
 // proxy (tools/upload.mjs: one request per file), so this uploads the files in
 // 50 MB parts to site/boundaries/parts/, with their SHA-256 sums, and starts
@@ -25,8 +25,7 @@ const pointer = JSON.parse(readFileSync(join(dir, "boundaries.json"), "utf8"));
 const sums = [];
 try {
   // Published name <- local file.
-  for (const [name, local] of [[pointer.fgb, "boundaries.fgb"], [pointer.idx, "boundaries.idx"],
-    ...(pointer.parquet ? [[pointer.parquet, "boundaries.parquet"]] : []), ["boundaries.json", "boundaries.json"]]) {
+  for (const [name, local] of [[pointer.fgb, "boundaries.fgb"], [pointer.idx, "boundaries.idx"], ["boundaries.json", "boundaries.json"]]) {
     const file = join(dir, local);
     const size = statSync(file).size;
     const whole = createHash("sha256");

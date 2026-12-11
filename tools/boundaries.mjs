@@ -18,11 +18,6 @@
 //                     they cover, ids}]).
 //                     Also districts, wards and neighbourhoods (below).
 //                     Polygons simplified to about 10 m, each on its own.
-//   boundaries-<hash>.parquet
-//                     the same features as GeoParquet, sorted by Wikidata
-//                     item (then osm id), in row groups of 10,000: for
-//                     DuckDB, Python or R, which can read only the row groups
-//                     a query needs over range requests.
 //   boundaries-<hash>.idx
 //                     the id index: a line per feature, "<osm>\t<offset>\t<length>",
 //                     sorted by osm id (as strings), cut into pages of about
@@ -208,13 +203,7 @@ FROM (SELECT osm, other FROM bnear UNION ALL SELECT other, osm FROM bnear) GROUP
   step("boundaries: simplifying and writing…");
   await run(`SET geometry_always_xy = true`); // lon, lat, as DuckDB keeps them
   const fgb = join(outDir, "boundaries.fgb");
-  const parquet = join(outDir, "boundaries.parquet");
   rmSync(fgb, { force: true });
-  rmSync(parquet, { force: true });
-  // First the GeoParquet copy, sorted by Wikidata item: its row groups' min
-  // and max let DuckDB, Python or R read just the groups a lookup needs
-  // (WHERE wikidata IN (…)) over range requests. Then the FlatGeobuf from it,
-  // so outlines are simplified once.
   // (Straight into the COPY: DuckDB simplifies on every core even so, and a
   // table of the simplified outlines first filled the disk.) Simplified by
   // Douglas-Peucker, 7 times faster than ST_SimplifyPreserveTopology for as
@@ -230,21 +219,15 @@ COPY (
         FROM (SELECT *, ST_Simplify(g, ${TOLERANCE}) AS d FROM (SELECT * FROM bnd UNION ALL SELECT * EXCLUDE (sset) FROM bsub)))
     LEFT JOIN bparents p USING (osm) LEFT JOIN bchildren c USING (osm) LEFT JOIN bneighbours n USING (osm) LEFT JOIN bsets st USING (osm) LEFT JOIN blabel lb USING (osm)
   WHERE NOT ST_IsEmpty(s)
-  ORDER BY wikidata NULLS LAST, osm
-) TO '${parquet}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 10000)`);
-  await run(`
-COPY (SELECT * FROM read_parquet('${parquet}'))
-TO '${fgb}' WITH (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', LAYER_CREATION_OPTIONS 'SPATIAL_INDEX=YES')`);
+) TO '${fgb}' WITH (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', LAYER_CREATION_OPTIONS 'SPATIAL_INDEX=YES')`);
 
   step("boundaries: id index…");
   const { pointer, idx } = boundaryIndex(fgb);
-  // The GeoParquet copy, named for the same build.
-  pointer.parquet = `boundaries-${pointer.version}.parquet`;
   writeFileSync(join(outDir, "boundaries.idx"), idx);
   writeFileSync(join(outDir, "boundaries.json"), JSON.stringify(pointer));
   const [{ n, parts }] = await all(`SELECT (SELECT count(*) FROM bnd) AS n, (SELECT count(*) FROM bsub) AS parts`);
   step(`boundaries: ${n} places and ${parts} parts, ${(statSync(fgb).size / 1e9).toFixed(2)} GB (${fgb}), id index ${(idx.length / 1e6).toFixed(1)} MB in ${pointer.pages.length} pages; build ${pointer.version}`);
-  return { fgb, parquet, pointer };
+  return { fgb, pointer };
 }
 
 /** Bytes of a page of the id index, at most (a line longer than that has one to itself). */
