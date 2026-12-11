@@ -11,7 +11,7 @@
 // neighbourhoods), have the town they're in first in their context.
 
 /** The pointer to the current place index ({ url, source, timestamp }), which the Place index workflow writes. */
-export const PLACES = "https://chat-maps-r2.cldellow.com/site/places/latest.json";
+export const PLACES = "https://files.furfle.com/site/places/latest.json";
 
 // Index into this list is the "kind" column.
 export const KINDS = ["", "country", "dependency", "region", "county", "localadmin", "locality", "megacity", "city", "town", "village", "hamlet",

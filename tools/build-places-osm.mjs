@@ -56,7 +56,7 @@ const arg = (name, dflt) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : dflt;
 };
-const PBF_URL = "https://chat-maps-r2.cldellow.com/pbfs/chatmaps-areas.osm.pbf";
+const PBF_URL = "https://files.furfle.com/pbfs/chatmaps-areas.osm.pbf";
 // QRank as a SQLite database (table qrank: id, the item number without its Q,
 // and qrank), republished weekly from qrank.wmcloud.org by
 // github.com/hikeratlas/qrank: the same data, downloaded in seconds rather

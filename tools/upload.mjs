@@ -1,15 +1,15 @@
 // Uploads to the chat-maps R2 bucket through the site's upload proxy
 // (chat-maps/website worker/index.js), which passes each request on to
 // Cloudflare's R2 API with a token that can edit R2: in CLOUDFLARE_API_TOKEN,
-// or added to requests to maps.cldellow.com by a proxy (as in a Claude Code
+// or added to requests to www.furfle.com by a proxy (as in a Claude Code
 // cloud environment). MEDIA_UPLOAD names another address to upload through.
 // For local runs; the workflows upload with the bucket's S3 keys instead.
 // (From chat-maps/website tools/media.mjs.)
 
 import { execFileSync } from "node:child_process";
 
-export const PUBLIC = "https://chat-maps-r2.cldellow.com";
-const UPLOAD = process.env.MEDIA_UPLOAD || "https://maps.cldellow.com/upload/";
+export const PUBLIC = "https://files.furfle.com";
+const UPLOAD = process.env.MEDIA_UPLOAD || "https://www.furfle.com/upload/";
 
 const curl = (args) => execFileSync("curl", ["-sS", ...args], { encoding: "utf8", maxBuffer: 1 << 20 });
 
