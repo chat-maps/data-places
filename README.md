@@ -32,8 +32,6 @@ The **Place index** workflow (run by hand) builds both files on a GitHub arm run
 1. **Place index:** the index file goes to `site/places/places-<hash>.bin` and every place as a table to `places-<hash>.tsv.gz`, then the pointer `site/places/latest.json` (`{ url, tsv, source, timestamp }`). Writing the pointer switches the site.
 2. **Boundary file:** unless you untick it, `boundaries-<hash>.fgb` and `.idx` go to `site/boundaries/`, then the pointer `boundaries.json`. Builds older than the previous one are deleted.
 
-Pointers name their files relative to themselves (`places-<hash>.bin`, not a full URL), so a copy of the folder works anywhere. Resolve them with `new URL(name, pointerUrl)`.
-
 A local build can publish without the runner: `node tools/publish-boundaries.mjs` uploads the boundary file in parts through the site's upload proxy (`tools/upload.mjs`), then the **Boundary file** workflow joins and publishes them. A local index build without `--no-upload` uploads the index and its pointer the same way.
 
 The bucket's S3 keys are organization secrets.

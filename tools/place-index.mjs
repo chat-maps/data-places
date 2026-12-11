@@ -122,9 +122,7 @@ export function buildIndex(lines, info) {
  * named for the same build. With upload, also put them in the bucket, then
  * the pointer (site/places/latest.json), which switches the site to them.
  *
- * The pointer names the files relative to itself ({ url: "places-<hash>.bin",
- * tsv: "places-<hash>.tsv.gz", source, timestamp }), so a copy of the folder
- * works anywhere.
+ * The pointer: { url, tsv (their addresses in the bucket), source, timestamp }.
  */
 export function writeIndex({ bytes, name }, outDir, info, { upload: send = true, tsv } = {}) {
   mkdirSync(outDir, { recursive: true });
@@ -132,11 +130,12 @@ export function writeIndex({ bytes, name }, outDir, info, { upload: send = true,
   writeFileSync(file, bytes);
   console.log(`${file}: ${(bytes.length / 1e6).toFixed(1)} MB`);
   const files = [[file, name, "application/octet-stream"]];
-  const pointer = { url: name, ...info };
+  const pointer = { url: `${PUBLIC}/site/places/${name}`, ...info };
   if (tsv) {
-    pointer.tsv = name.replace(/\.bin$/, ".tsv.gz");
-    copyFileSync(tsv, join(outDir, pointer.tsv));
-    files.push([join(outDir, pointer.tsv), pointer.tsv, "application/gzip"]);
+    const tsvName = name.replace(/\.bin$/, ".tsv.gz");
+    copyFileSync(tsv, join(outDir, tsvName));
+    files.push([join(outDir, tsvName), tsvName, "application/gzip"]);
+    pointer.tsv = `${PUBLIC}/site/places/${tsvName}`;
   }
   // The pointer, also beside them, for publishing them another way (the
   // Place index workflow uploads with the bucket's keys).

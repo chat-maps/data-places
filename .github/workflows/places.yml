@@ -72,7 +72,8 @@ jobs:
           set -euo pipefail
           site="s3://$BUCKET/site/places"
           # The index, and every place as a table; both named in the pointer.
-          for name in $(jq -r '.url, .tsv' "$WORK/places/places.json"); do
+          for url in $(jq -r '.url, .tsv' "$WORK/places/places.json"); do
+            name=$(basename "$url")
             case "$name" in *.bin) type=application/octet-stream ;; *) type=application/gzip ;; esac
             aws s3 cp "$WORK/places/$name" "$site/$name" --content-type "$type" --endpoint-url "$R2_ENDPOINT" --only-show-errors
           done

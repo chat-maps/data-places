@@ -18,10 +18,8 @@
 
 /**
  * The pointer to the current place index ({ url, tsv, source, timestamp }),
- * which the Place index workflow writes. url (the index) and tsv (every
- * place as a table) are relative to the pointer: resolve them with
- * new URL(url, PLACES). (Absolute in pointers before December 2026; new URL
- * takes either.)
+ * which the Place index workflow writes: url is the index file's address,
+ * tsv that of every place as a table.
  */
 export const PLACES = "https://files.furfle.com/site/places/latest.json";
 

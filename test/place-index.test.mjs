@@ -53,7 +53,7 @@ test("a place is also listed under its local name, showing its English one", () 
   ]);
 });
 
-test("every place as a table, a row each, and a pointer that names the files relative to itself", async () => {
+test("every place as a table, a row each, and the pointer to it and the index", async () => {
   const db = await (await DuckDBInstance.create(":memory:")).connect();
   const run = (s) => db.run(s);
   await run(`CREATE TABLE out (osm VARCHAR, name VARCHAR, name_en VARCHAR, kind VARCHAR, region VARCHAR, country VARCHAR, population BIGINT, qrank BIGINT, w DOUBLE, s DOUBLE, e DOUBLE, n DOUBLE, town VARCHAR, wikidata VARCHAR, alias BOOLEAN)`);
@@ -74,9 +74,11 @@ test("every place as a table, a row each, and a pointer that names the files rel
     writeIndex({ bytes: new Uint8Array([1, 2, 3]), name: "places-abc.bin" }, dir, { source: "osm", timestamp: "2026-12-01" },
       { upload: false, tsv: join(dir, "places.tsv.gz") });
     const pointer = JSON.parse(readFileSync(join(dir, "places.json"), "utf8"));
-    assert.deepEqual(pointer, { url: "places-abc.bin", source: "osm", timestamp: "2026-12-01", tsv: "places-abc.tsv.gz" });
+    assert.deepEqual(pointer, {
+      url: "https://files.furfle.com/site/places/places-abc.bin", source: "osm", timestamp: "2026-12-01",
+      tsv: "https://files.furfle.com/site/places/places-abc.tsv.gz",
+    });
     assert.ok(existsSync(join(dir, "places-abc.tsv.gz")));
-    assert.equal(new URL(pointer.url, "https://files.furfle.com/site/places/latest.json").href, "https://files.furfle.com/site/places/places-abc.bin");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
