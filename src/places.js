@@ -3,10 +3,16 @@
 // on it: how names are normalised and keyed, and what each column means.
 //
 // Each place is a line, keyed by its name, tab-separated:
-//   osm  name  kind  context  w,s,e,n  qrankBucket  populationBucket
+//   osm  name  kind  context  w,s,e,n  qrankBucket  populationBucket  wikidata  display
 // osm is "r123" for a place with an OSM boundary relation, "w789" for a park,
 // ski area or campus drawn as one way, or "n456" for a city or town that OSM
-// only has as a point; its box is then approximate. Parks, protected areas,
+// only has as a point; its box is then approximate. (The OSM type's first
+// letter and the id: the boundary file's ids too.) wikidata is its Wikidata
+// item ("Q64"), where it has one. display is the name to show when it isn't
+// the line's: on a line under a place's local name, its English name
+// ("München" shows as "Munich (München)"). Empty columns at the end are left
+// off, and columns may be added at the end: a reader ignores those it
+// doesn't know. Parks, protected areas,
 // ski areas and universities, and parts of places (a city's districts and
 // neighbourhoods), have the town they're in first in their context.
 
@@ -32,8 +38,8 @@ export function normalize(s) {
 /** A line's key in the index, its name: the index doesn't store it twice. */
 export const placeKey = (line) => line.split("\t", 2)[1];
 
-/** A line as { osm, name, kind, context, bbox: [w, s, e, n], q, p }. */
+/** A line as { osm, name, kind, context, bbox: [w, s, e, n], q, p, wikidata, display } ("" where none). */
 export function parsePlace(line) {
-  const [id, name, kind, context, bbox, q, p] = line.split("\t");
-  return { osm: id, name, kind: KINDS[Number(kind)] || "", context, bbox: bbox.split(",").map(Number), q: Number(q), p: Number(p) };
+  const [id, name, kind, context, bbox, q, p, wikidata = "", display = ""] = line.split("\t");
+  return { osm: id, name, kind: KINDS[Number(kind)] || "", context, bbox: bbox.split(",").map(Number), q: Number(q), p: Number(p), wikidata, display };
 }

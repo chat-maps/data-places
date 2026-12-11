@@ -3,9 +3,11 @@
 //
 //   node tools/build-places-osm.mjs [--pbf FILE] [--out DIR] [--boundaries-out DIR] [--cache DIR] [--osmium PATH] [--no-upload]
 //
-// Writes the index file (places-<hash>.bin) into --out (default out/places/),
-// uploads it to the chat-maps R2 bucket and points site/places/latest.json at it;
-// see tools/place-index.mjs. --no-upload stops after writing the file.
+// Writes the index file (places-<hash>.bin) and every place as a table
+// (places.tsv.gz) into --out (default out/places/), uploads them to the
+// chat-maps R2 bucket (the table as site/places/places.tsv.gz) and points
+// site/places/latest.json at the index; see tools/place-index.mjs.
+// --no-upload stops after writing the files.
 // Also writes the boundary file (boundaries.fgb, boundaries.idx and the pointer boundaries.json) into
 // --boundaries-out (default out/boundaries/); see tools/boundaries.mjs.
 //
@@ -47,9 +49,10 @@ import { chmodSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync }
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { closeGaps, readRelations } from "./osm-relations.mjs";
-import { rowLine, buildIndex, writeIndex } from "./place-index.mjs";
+import { indexLines, buildIndex, writeIndex, exportPlaces } from "./place-index.mjs";
 import { writeBoundaries } from "./boundaries.mjs";
 import { insertParts } from "./place-parts.mjs";
+import { upload } from "./upload.mjs";
 
 const args = process.argv.slice(2);
 const arg = (name, dflt) => {
@@ -488,18 +491,22 @@ SELECT 'r' || b.oid AS osm, b.name, b.name_en, b.kind, pr.region, pr.country, b.
   -- Birmingham's boundary is the council district (Q20986424); its city node
   -- has the city's item, which is the one people look at.
   greatest(q.qrank, qn.qrank) AS qrank,
-  ST_XMin(b.g) AS w, ST_YMin(b.g) AS s, ST_XMax(b.g) AS e, ST_YMax(b.g) AS n, NULL::VARCHAR AS town
+  ST_XMin(b.g) AS w, ST_YMin(b.g) AS s, ST_XMax(b.g) AS e, ST_YMax(b.g) AS n, NULL::VARCHAR AS town,
+  -- Its Wikidata item, else its place node's (Kitchener's boundary has none).
+  coalesce(b.wikidata, b.node_wikidata) AS wikidata,
+  -- Whether the row is the place under another of its names.
+  false AS alias
 FROM b LEFT JOIN parents pr USING (oid) LEFT JOIN q USING (wikidata) LEFT JOIN q qn ON qn.wikidata = b.node_wikidata
 UNION ALL
 SELECT 'n' || p.oid, p.name, p.name_en, p.place, pp.region, pp.country, p.population, q.qrank,
-  ST_X(p.g) - r / cos(radians(ST_Y(p.g))), ST_Y(p.g) - r, ST_X(p.g) + r / cos(radians(ST_Y(p.g))), ST_Y(p.g) + r, NULL
+  ST_X(p.g) - r / cos(radians(ST_Y(p.g))), ST_Y(p.g) - r, ST_X(p.g) + r / cos(radians(ST_Y(p.g))), ST_Y(p.g) + r, NULL, p.wikidata, false
 FROM (SELECT *, greatest(2, least(25, 0.008 * sqrt(coalesce(population, 0)))) / 111.0 AS r FROM p_only) p
 LEFT JOIN p_parents pp USING (oid) LEFT JOIN q USING (wikidata)`);
 // A boundary named after its town is still found by its own name ("Greater
 // London", "Municipality of Jasper").
 await run(`
 INSERT INTO out
-SELECT o.osm, b.own_name, NULL, o.kind, o.region, o.country, o.population, o.qrank, o.w, o.s, o.e, o.n, NULL
+SELECT o.osm, b.own_name, NULL, o.kind, o.region, o.country, o.population, o.qrank, o.w, o.s, o.e, o.n, NULL, o.wikidata, true
 FROM out o JOIN b ON o.osm = 'r' || b.oid
 WHERE b.own_name <> coalesce(b.name_en, b.name)`);
 // Destinations, each also under its other names. Their size in hectares
@@ -507,7 +514,7 @@ WHERE b.own_name <> coalesce(b.name_en, b.name)`);
 await run(`
 INSERT INTO out
 SELECT dk.osm, n.name, CASE WHEN n.main THEN dk.name_en END, dk.kind, dp.region, dp.country, round(dk.ha), dk.qrank,
-  ST_XMin(dk.g), ST_YMin(dk.g), ST_XMax(dk.g), ST_YMax(dk.g), dp.town
+  ST_XMin(dk.g), ST_YMin(dk.g), ST_XMax(dk.g), ST_YMax(dk.g), dp.town, dk.wikidata, NOT n.main
 FROM dk JOIN d_parents dp USING (osm),
   LATERAL (SELECT dk.name AS name, true AS main UNION ALL SELECT unnest(dk.aliases), false) n`);
 // The places' polygons, for the app's outlines and anyone else (issue chat-maps/website#67):
@@ -517,9 +524,16 @@ await writeBoundaries({ run, all, step, outDir: boundariesDir });
 // Parts of places, from the boundary file's tables: what they are and where.
 await insertParts({ run });
 
+// Every place, a row each, for anyone who wants them all (published beside the index).
+mkdirSync(outDir, { recursive: true });
+await exportPlaces(run, join(outDir, "places.tsv.gz"));
+
 const rows = await all(`SELECT * FROM out ORDER BY osm`);
 step(`${rows.length} places`);
 
-const lines = rows.map(rowLine);
+const lines = indexLines(rows);
 const info = { source: "osm", timestamp };
-writeIndex(buildIndex(lines, info), outDir, info, { upload: !args.includes("--no-upload") });
+const send = !args.includes("--no-upload");
+writeIndex(buildIndex(lines, info), outDir, info, { upload: send });
+// (Under one name, build after build: it's read whole, so needs no pointer.)
+if (send) upload(join(outDir, "places.tsv.gz"), "site/places/places.tsv.gz", "application/gzip");

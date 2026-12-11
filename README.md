@@ -29,7 +29,7 @@ node tools/build-places-osm.mjs --cache DIR --no-upload
 
 The **Place index** workflow (run by hand) builds both files on a GitHub arm runner, then publishes them to the chat-maps R2 bucket:
 
-1. **Place index:** the index file goes to `site/places/places-<hash>.bin`, then the pointer `site/places/latest.json` (`{ url, source, timestamp }`). Writing the pointer switches the site.
+1. **Place index:** the index file goes to `site/places/places-<hash>.bin`, then the pointer `site/places/latest.json` (`{ url, source, timestamp }`). Writing the pointer switches the site. Every place as a table goes to `site/places/places.tsv.gz`, replacing the last build's.
 2. **Boundary file:** unless you untick it, `boundaries-<hash>.fgb` and `.idx` go to `site/boundaries/`, then the pointer `boundaries.json`. Builds older than the previous one are deleted.
 
 A local build can publish without the runner: `node tools/publish-boundaries.mjs` uploads the boundary file in parts through the site's upload proxy (`tools/upload.mjs`), then the **Boundary file** workflow joins and publishes them. A local index build without `--no-upload` uploads the index and its pointer the same way.
@@ -38,7 +38,7 @@ The bucket's S3 keys are organization secrets.
 
 ## The place index
 
-The index is one [prefixshards](https://github.com/chat-maps/prefixshards) file. Each place is a line, keyed by its normalised name, with tab-separated columns:
+The index is one [prefixshards](https://github.com/chat-maps/prefixshards) file. Each place is a line, keyed by its normalised name, with tab-separated columns. Empty columns at the end are left off. New columns are only ever added at the end, so readers should ignore columns they don't know.
 
 | Column | From |
 |---|---|
@@ -49,8 +49,21 @@ The index is one [prefixshards](https://github.com/chat-maps/prefixshards) file.
 | `w,s,e,n` | derived: the bounding box, to 3 decimals (approximate for point-only places) |
 | `qrankBucket` | derived from [Wikidata QRank](https://qrank.toolforge.org) (CC0): ⌊3·log₁₀ QRank⌋ |
 | `populationBucket` | derived from OSM `population`: ⌊2·log₁₀ population⌋ |
+| `wikidata` | OSM `wikidata` (`Q1726`), else its place node's; empty when it has none |
+| `display` | the name to show when it isn't the line's own: on a line under a place's local name, its English name. Empty on other lines |
 
-Some places get extra lines under other names: destinations (ski areas, universities, parks, protected areas) under their `alt_name`, `short_name` and `official_name`, and places known by a shorter name ("Municipality of Jasper" as "Jasper").
+Some places get extra lines under other names:
+- **Local names:** a place whose `name` differs from its `name:en` is also listed under `name`, with `display` set to the English name. "munchen" finds München, shown as "Munich (München)". Only English and local names are indexed.
+- **Destinations** (ski areas, universities, parks, protected areas): under their `alt_name`, `short_name` and `official_name`.
+- **Short names:** places known by a shorter name ("Municipality of Jasper" as "Jasper").
+
+### Ids
+
+Places and boundaries share one id style: the OSM type's first letter and its id. `r123` is a relation, `w456` a way and `n789` a node.
+
+### Every place as a table
+
+`site/places/places.tsv.gz` has one row per place, with no other names, sorted by id. It's tab-separated with a header row: `osm`, `wikidata`, `name` (OSM's `name`), `name_en`, `kind`, `town`, `region`, `country`, `population`, `qrank`, `w`, `s`, `e`, `n`.
 
 ## The boundary file
 
