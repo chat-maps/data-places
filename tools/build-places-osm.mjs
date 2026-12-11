@@ -4,9 +4,10 @@
 //   node tools/build-places-osm.mjs [--pbf FILE] [--out DIR] [--boundaries-out DIR] [--cache DIR] [--osmium PATH] [--no-upload]
 //
 // Writes the index file (places-<hash>.bin) and every place as a table
-// (places-<hash>.tsv.gz) into --out (default out/places/), uploads them to the
-// chat-maps R2 bucket and points site/places/latest.json at them; see
-// tools/place-index.mjs. --no-upload stops after writing the files.
+// (places.tsv.gz) into --out (default out/places/), uploads them to the
+// chat-maps R2 bucket (the table as site/places/places.tsv.gz) and points
+// site/places/latest.json at the index; see tools/place-index.mjs.
+// --no-upload stops after writing the files.
 // Also writes the boundary file (boundaries.fgb, boundaries.idx and the pointer boundaries.json) into
 // --boundaries-out (default out/boundaries/); see tools/boundaries.mjs.
 //
@@ -51,6 +52,7 @@ import { closeGaps, readRelations } from "./osm-relations.mjs";
 import { indexLines, buildIndex, writeIndex, exportPlaces } from "./place-index.mjs";
 import { writeBoundaries } from "./boundaries.mjs";
 import { insertParts } from "./place-parts.mjs";
+import { upload } from "./upload.mjs";
 
 const args = process.argv.slice(2);
 const arg = (name, dflt) => {
@@ -531,4 +533,7 @@ step(`${rows.length} places`);
 
 const lines = indexLines(rows);
 const info = { source: "osm", timestamp };
-writeIndex(buildIndex(lines, info), outDir, info, { upload: !args.includes("--no-upload"), tsv: join(outDir, "places.tsv.gz") });
+const send = !args.includes("--no-upload");
+writeIndex(buildIndex(lines, info), outDir, info, { upload: send });
+// (Under one name, build after build: it's read whole, so needs no pointer.)
+if (send) upload(join(outDir, "places.tsv.gz"), "site/places/places.tsv.gz", "application/gzip");

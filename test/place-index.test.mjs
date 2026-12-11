@@ -1,12 +1,12 @@
-// tools/place-index.mjs: index lines, local names, the table of every place and the pointer.
+// tools/place-index.mjs: index lines, local names and the table of every place.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DuckDBInstance } from "@duckdb/node-api";
-import { placeLine, indexLines, exportPlaces, writeIndex } from "../tools/place-index.mjs";
+import { placeLine, indexLines, exportPlaces } from "../tools/place-index.mjs";
 import { parsePlace } from "../src/places.js";
 
 const row = (o) => ({ name_en: null, kind: "city", town: null, region: "Bavaria", country: "Germany", w: 11.36, s: 48.06, e: 11.72, n: 48.25, qrank: 1e6, population: 1.5e6, wikidata: null, ...o });
@@ -53,7 +53,7 @@ test("a place is also listed under its local name, showing its English one", () 
   ]);
 });
 
-test("every place as a table, a row each, and the pointer to it and the index", async () => {
+test("every place as a table, a row each", async () => {
   const db = await (await DuckDBInstance.create(":memory:")).connect();
   const run = (s) => db.run(s);
   await run(`CREATE TABLE out (osm VARCHAR, name VARCHAR, name_en VARCHAR, kind VARCHAR, region VARCHAR, country VARCHAR, population BIGINT, qrank BIGINT, w DOUBLE, s DOUBLE, e DOUBLE, n DOUBLE, town VARCHAR, wikidata VARCHAR, alias BOOLEAN)`);
@@ -70,15 +70,6 @@ test("every place as a table, a row each, and the pointer to it and the index", 
       ["r1", "Q1726", "München", "Munich", "city", "", "Bavaria", "Germany", "1500000", "900000", "11.36079", "48.0616", "11.72288", "48.24812"],
       ["r2", "Q1741", "Wien", "Vienna", "city", "", "", "Austria", "1900000", "", "16.18", "48.12", "16.58", "48.32"],
     ]);
-
-    writeIndex({ bytes: new Uint8Array([1, 2, 3]), name: "places-abc.bin" }, dir, { source: "osm", timestamp: "2026-12-01" },
-      { upload: false, tsv: join(dir, "places.tsv.gz") });
-    const pointer = JSON.parse(readFileSync(join(dir, "places.json"), "utf8"));
-    assert.deepEqual(pointer, {
-      url: "https://files.furfle.com/site/places/places-abc.bin", source: "osm", timestamp: "2026-12-01",
-      tsv: "https://files.furfle.com/site/places/places-abc.tsv.gz",
-    });
-    assert.ok(existsSync(join(dir, "places-abc.tsv.gz")));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

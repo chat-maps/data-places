@@ -29,7 +29,7 @@ node tools/build-places-osm.mjs --cache DIR --no-upload
 
 The **Place index** workflow (run by hand) builds both files on a GitHub arm runner, then publishes them to the chat-maps R2 bucket:
 
-1. **Place index:** the index file goes to `site/places/places-<hash>.bin` and every place as a table to `places-<hash>.tsv.gz`, then the pointer `site/places/latest.json` (`{ url, tsv, source, timestamp }`). Writing the pointer switches the site.
+1. **Place index:** the index file goes to `site/places/places-<hash>.bin`, then the pointer `site/places/latest.json` (`{ url, source, timestamp }`). Writing the pointer switches the site. Every place as a table goes to `site/places/places.tsv.gz`, replacing the last build's.
 2. **Boundary file:** unless you untick it, `boundaries-<hash>.fgb` and `.idx` go to `site/boundaries/`, then the pointer `boundaries.json`. Builds older than the previous one are deleted.
 
 A local build can publish without the runner: `node tools/publish-boundaries.mjs` uploads the boundary file in parts through the site's upload proxy (`tools/upload.mjs`), then the **Boundary file** workflow joins and publishes them. A local index build without `--no-upload` uploads the index and its pointer the same way.
@@ -63,7 +63,7 @@ Places and boundaries share one id style: the OSM type's first letter and its id
 
 ### Every place as a table
 
-`places-<hash>.tsv.gz` has one row per place, with no other names, sorted by id. It's tab-separated with a header row: `osm`, `wikidata`, `name` (OSM's `name`), `name_en`, `kind`, `town`, `region`, `country`, `population`, `qrank`, `w`, `s`, `e`, `n`.
+`site/places/places.tsv.gz` has one row per place, with no other names, sorted by id. It's tab-separated with a header row: `osm`, `wikidata`, `name` (OSM's `name`), `name_en`, `kind`, `town`, `region`, `country`, `population`, `qrank`, `w`, `s`, `e`, `n`.
 
 ## The boundary file
 

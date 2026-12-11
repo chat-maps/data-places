@@ -16,11 +16,7 @@
 // ski areas and universities, and parts of places (a city's districts and
 // neighbourhoods), have the town they're in first in their context.
 
-/**
- * The pointer to the current place index ({ url, tsv, source, timestamp }),
- * which the Place index workflow writes: url is the index file's address,
- * tsv that of every place as a table.
- */
+/** The pointer to the current place index ({ url, source, timestamp }), which the Place index workflow writes. */
 export const PLACES = "https://files.furfle.com/site/places/latest.json";
 
 // Index into this list is the "kind" column.

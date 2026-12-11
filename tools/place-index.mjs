@@ -9,7 +9,7 @@
 // site/places/latest.json (PLACES in src/places.js) points the site at
 // the current one. writeIndex uploads them through tools/upload.mjs.
 
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { build } from "prefixshards/build";
@@ -118,31 +118,22 @@ export function buildIndex(lines, info) {
 
 /**
  * Write the index file into outDir, with places.json beside it (the pointer
- * to it once published); with tsv (every place, see exportPlaces), also that,
- * named for the same build. With upload, also put them in the bucket, then
- * the pointer (site/places/latest.json), which switches the site to them.
- *
- * The pointer: { url, tsv (their addresses in the bucket), source, timestamp }.
+ * to it once published); with upload, also put it in the bucket, then the
+ * pointer (site/places/latest.json), which switches the site to it.
  */
-export function writeIndex({ bytes, name }, outDir, info, { upload: send = true, tsv } = {}) {
+export function writeIndex({ bytes, name }, outDir, info, { upload: send = true } = {}) {
   mkdirSync(outDir, { recursive: true });
   const file = join(outDir, name);
   writeFileSync(file, bytes);
   console.log(`${file}: ${(bytes.length / 1e6).toFixed(1)} MB`);
-  const files = [[file, name, "application/octet-stream"]];
-  const pointer = { url: `${PUBLIC}/site/places/${name}`, ...info };
-  if (tsv) {
-    const tsvName = name.replace(/\.bin$/, ".tsv.gz");
-    copyFileSync(tsv, join(outDir, tsvName));
-    files.push([join(outDir, tsvName), tsvName, "application/gzip"]);
-    pointer.tsv = `${PUBLIC}/site/places/${tsvName}`;
-  }
-  // The pointer, also beside them, for publishing them another way (the
-  // Place index workflow uploads with the bucket's keys).
-  writeFileSync(join(outDir, "places.json"), JSON.stringify(pointer, null, 2) + "\n");
+  // The pointer to it once published, also beside it, for publishing it
+  // another way (the Place index workflow uploads with the bucket's keys).
+  const key = `site/places/${name}`;
+  const json = JSON.stringify({ url: `${PUBLIC}/${key}`, ...info }, null, 2) + "\n";
+  writeFileSync(join(outDir, "places.json"), json);
   if (!send) return file;
-  for (const [local, published, type] of files) upload(local, `site/places/${published}`, type);
+  upload(file, key, "application/octet-stream");
   upload(join(outDir, "places.json"), "site/places/latest.json", "application/json");
-  console.log(`uploaded ${files.map(([, n]) => n).join(", ")} to ${PUBLIC}/site/places/; latest.json points at them`);
+  console.log(`uploaded ${PUBLIC}/${key}; site/places/latest.json points at it`);
   return file;
 }
