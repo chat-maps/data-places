@@ -13,6 +13,8 @@ A small CLI wrapper is provided to export data, too.
 
 Administrative boundaries (countries, provinces, counties, cities, etc) plus a handful of "destinations": universities, ski areas, protected areas.
 
+Boundaries are simplified to about 10m.
+
 The index is updated infrequently -- think on the order of a handful of times per year. If fresh data is important to you, this library will not be a good fit.
 
 ## Using in a web page
