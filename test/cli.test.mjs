@@ -1,4 +1,4 @@
-// bin/data-places.mjs: each command, run as a process, against a local
+// bin/places.mjs: each command, run as a process, against a local
 // server of the test boundary file and a small place index.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { boundaryIndex } from "../tools/boundaries.mjs";
 import { build } from "../src/prefixshards/build.js";
 import { PLACE_FORMAT, placeKey, placeScore } from "../src/places.js";
 
-const CLI = new URL("../bin/data-places.mjs", import.meta.url).pathname;
+const CLI = new URL("../bin/places.mjs", import.meta.url).pathname;
 const FIXTURE = new URL("./fixtures/boundaries-sample.fgb", import.meta.url).pathname;
 
 // The fixture, with Q10 drawn twice (County, best, then Township), as in test/boundaries-read.test.mjs.
@@ -85,7 +85,7 @@ test("parents, children, neighbours: summaries", async () => {
   const [east] = JSON.parse((await run(["neighbours", "r1"])).out);
   assert.deepEqual(Object.keys(east), ["osm", "name", "kind", "bbox", "centre"]);
   const none = await run(["neighbours", "n5"]);
-  assert.deepEqual([none.code, none.err.trim()], [1, "data-places: n5: not found"]);
+  assert.deepEqual([none.code, none.err.trim()], [1, "places: n5: not found"]);
 });
 
 test("search: places, best first", async () => {
@@ -99,11 +99,11 @@ test("search: places, best first", async () => {
 test("usage: help, and bad usage exits 2", async () => {
   const help = await run(["--help"]);
   assert.equal(help.code, 0);
-  assert.match(help.out, /data-places boundary <id>/);
+  assert.match(help.out, /places boundary <id>/);
   assert.match(help.out, /OpenStreetMap contributors/);
   for (const args of [["frobnicate"], ["search"], ["boundary"], ["parents", "r1", "r4"], ["search", "x", "--near", "nope"]]) {
     const r = await run(args);
     assert.equal(r.code, 2, args.join(" "));
-    assert.match(r.err, /^data-places: /);
+    assert.match(r.err, /^places: /);
   }
 });

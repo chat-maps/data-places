@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The command line: the package's functions, printing JSON (GeoJSON for
-// outlines). `data-places --help` for how.
+// outlines). `places --help` for how.
 
 import { parseArgs } from "node:util";
 import { searchPlaces, boundaryOf, parentsOf, childrenOf, neighboursOf, PLACES, BOUNDARIES } from "../src/index.js";
@@ -8,16 +8,16 @@ import { searchPlaces, boundaryOf, parentsOf, childrenOf, neighboursOf, PLACES, 
 const HELP = `Places and their outlines, from OpenStreetMap (ODbL, © OpenStreetMap contributors).
 
 Usage:
-  data-places search <query> [--near LON,LAT] [--limit N]
+  places search <query> [--near LON,LAT] [--limit N]
       Places whose name starts with the query, best first.
-  data-places boundary <id>... [--kind KIND]
+  places boundary <id>... [--kind KIND]
       Outlines as GeoJSON: a Feature for one id, a FeatureCollection for
       several. An id is an OSM id (r2062153) or a Wikidata item (Q200166);
       "-" reads ids from stdin, one a line. With --kind, a Wikidata item
       drawn more than once gives its outline of that kind, if it has one.
-  data-places parents <id>      The places around it, nearest first.
-  data-places children <id>     The places whose nearest parent it is.
-  data-places neighbours <id>   The places next to it.
+  places parents <id>      The places around it, nearest first.
+  places children <id>     The places whose nearest parent it is.
+  places neighbours <id>   The places next to it.
       Each { osm, name, kind, bbox, centre }.
 
 Options:
@@ -28,7 +28,7 @@ Options:
 Exits 1 when an id isn't found (the others are still printed), 2 on bad usage.`;
 
 const usage = (msg) => {
-  process.stderr.write(`data-places: ${msg}\n\n${HELP}\n`);
+  process.stderr.write(`places: ${msg}\n\n${HELP}\n`);
   process.exit(2);
 };
 
@@ -60,7 +60,7 @@ const bopts = { base: o.boundaries ?? BOUNDARIES };
 let missing = 0;
 const notFound = (id) => {
   missing++;
-  process.stderr.write(`data-places: ${id}: not found\n`);
+  process.stderr.write(`places: ${id}: not found\n`);
 };
 
 if (command === "search") {

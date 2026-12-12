@@ -9,7 +9,7 @@
     ".": "./src/index.js"
   },
   "bin": {
-    "data-places": "bin/data-places.mjs"
+    "places": "bin/places.mjs"
   },
   "files": [
     "src",
