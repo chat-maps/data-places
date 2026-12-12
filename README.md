@@ -2,7 +2,7 @@
 
 `data-places` is a JavaScript library for autosuggest on OpenStreetMap geographic data, and for retrieving boundary outlines.
 
-It runs in the browser with no server.
+It runs in the browser against static files in R2 with no server needed.
 
 A small CLI wrapper is provided to export data, too.
 
