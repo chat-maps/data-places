@@ -1,6 +1,6 @@
 # prefixshards
 
-The place index's file format, in `src/prefixshards/`.
+The place index's file format, in `src/prefixshards/`. The byte-level specification is [format.md](format.md).
 
 Search-as-you-type over hundreds of thousands of names, from one static file
 on any host that serves HTTP range requests (S3, R2, GCS, most CDNs). No
