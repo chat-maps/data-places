@@ -125,8 +125,17 @@ async function search() {
 // OSM has only as a point), where to go and what to call it.
 const found = new Map();
 
-// A place shown is in the address, so it can be linked to.
-const go = (id) => (location.hash === `#${id}` ? show(id) : (location.hash = id));
+// A place shown is in the address, so it can be linked to. On a phone,
+// choosing one closes the keyboard and the results, and brings the map up.
+const phone = matchMedia("(max-width: 800px)");
+const go = (id) => {
+  if (phone.matches) {
+    $("q").blur();
+    $("results").replaceChildren();
+    $("map").scrollIntoView({ behavior: "smooth" });
+  }
+  location.hash === `#${id}` ? show(id) : (location.hash = id);
+};
 
 const osmLink = (osm) => `https://www.openstreetmap.org/${{ r: "relation", w: "way", n: "node" }[osm[0]]}/${osm.slice(1)}`;
 let tab = "parents"; // the related list shown, kept from place to place

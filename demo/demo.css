@@ -43,3 +43,19 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
 #log th:not(:last-child), #log td:not(:last-child) { text-align: right; }
 
 .label { background: #fff; padding: 1px 6px; border-radius: 4px; box-shadow: 0 1px 3px #0004; font-weight: 600; white-space: nowrap; }
+
+/* Phones: one column, scrolling: the box and results, the map, the place, the log. */
+@media (max-width: 800px) {
+  html, body { height: auto; }
+  body { grid-template: "find" auto "map" 55vh "place" auto "log" auto / 100%; }
+  #find { padding: 12px; border-right: none; border-bottom: 1px solid #d0d7de; }
+  header p { font-size: 13px; }
+  input { font-size: 16px; } /* no zoom on focus (iOS) */
+  #results { max-height: 40vh; }
+  #results:empty { display: none; }
+  #place { padding: 12px; border-left: none; border-top: 1px solid #d0d7de; }
+  .list { flex: none; max-height: 45vh; }
+  #results li, .list li { padding: 7px 6px; } /* easier to tap */
+  #log { max-height: 220px; }
+  #log th, #log td { padding-left: 8px; padding-right: 8px; }
+}
