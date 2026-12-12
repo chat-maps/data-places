@@ -5,7 +5,7 @@
 // lists). Once the pointer and the file's header are in, an outline is two
 // small reads: its page of the id index, and its feature.
 //
-//   import { boundaryOf, parentsOf } from "data-places";
+//   import { boundaryOf, parentsOf } from "@cldellow/places";
 //   const f = await boundaryOf("r2062153"); // Kitchener: a GeoJSON Feature
 //   await parentsOf("r2062153"); // [{ osm: "r2062151", name: "Region of Waterloo", kind, bbox, centre }, ...], nearest first
 

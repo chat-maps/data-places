@@ -1,6 +1,6 @@
 // Place search as you type, over the published place index.
 //
-//   import { searchPlaces } from "data-places/search";
+//   import { searchPlaces } from "@cldellow/places";
 //   await searchPlaces("waterl", { near: [-80.5, 43.5] });
 //   // [{ osm: "r2062154", name: "Waterloo", kind: "city", context: "Ontario, Canada", bbox, q, p, ... }, ...]
 

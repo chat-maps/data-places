@@ -1,8 +1,22 @@
 {
-  "name": "data-places",
+  "name": "@cldellow/places",
   "version": "0.1.0",
-  "private": true,
   "description": "Chat Maps' place index and boundary file, built from OpenStreetMap; and the readers for their formats",
+  "keywords": [
+    "openstreetmap",
+    "osm",
+    "wikidata",
+    "geocoding",
+    "autocomplete",
+    "boundaries",
+    "geojson"
+  ],
+  "homepage": "https://chat-maps.github.io/data-places/demo/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chat-maps/data-places.git"
+  },
+  "bugs": "https://github.com/chat-maps/data-places/issues",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -11,6 +25,7 @@
       "default": "./src/index.js"
     }
   },
+  "types": "types/index.d.ts",
   "bin": {
     "places": "bin/places.mjs"
   },
@@ -27,10 +42,12 @@
   "engines": {
     "node": ">=22"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "devDependencies": {
     "@duckdb/node-api": "^2.0.1-r.1",
     "flatgeobuf": "4.7.0",
     "typescript": "^5.9.3"
-  },
-  "types": "types/index.d.ts"
+  }
 }
