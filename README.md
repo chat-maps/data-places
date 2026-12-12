@@ -9,6 +9,12 @@ A small CLI wrapper is provided to export data, too.
 > [!TIP]
 > The easiest way to see what the library offers is to use the [demo page](https://chat-maps.github.io/data-places/demo/).
 
+## What's indexed
+
+Administrative boundaries (countries, provinces, counties, cities, etc) plus a handful of "destinations": universities, ski areas, protected areas.
+
+The index is updated infrequently -- think on the order of a handful of times per year. If fresh data is important to you, this library will not be a good fit.
+
 ## Using in a web page
 
 Available on npm:
