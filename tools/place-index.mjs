@@ -149,7 +149,7 @@ export function indexMeta({ source, timestamp }, { lines, places }) {
 export function indexFile(all, meta) {
   // Ranked by placeScore, which the summaries keep the best of, for short
   // queries; neither key nor score is stored, as both come from the line.
-  const bytes = build(all.map((line) => ({ key: placeKey(line), score: placeScore(line), data: line })), { meta, keyOf: placeKey, scoreOf: placeScore });
+  const bytes = build(all, { meta, keyOf: placeKey, scoreOf: placeScore });
   const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
   return { bytes, name: `places-${hash}.bin` };
 }

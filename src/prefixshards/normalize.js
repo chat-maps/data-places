@@ -1,5 +1,4 @@
-/** The id of the normalization below, stored in every index file. */
-export const NORMALIZATION = "nfkd-lower-nomarks-fold-alnum-2";
+// Part of the file format: a change here is a new format VERSION (format.js).
 
 // Letters that are letters of their own, not a letter with an accent, so
 // decomposing leaves them: folded to what someone typing without them types

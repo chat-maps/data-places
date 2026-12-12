@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { build } from "../src/prefixshards/build.js";
-import { open, normalize } from "../src/prefixshards/index.js";
-import { toColumns, fromColumns, shardRange } from "../src/prefixshards/format.js";
+import { build as buildFile } from "../src/prefixshards/build.js";
+import { open as openFile, normalize } from "../src/prefixshards/index.js";
+import { toColumns, fromColumns, shardRange, compare } from "../src/prefixshards/format.js";
 
 // A server for bytes that honours Range (or not), logging each request.
 function server(bytes, { ranges = true } = {}) {
@@ -29,8 +29,19 @@ function random(seed) {
   };
 }
 
-const rows = (list) => list.map(([key, score, data = key]) => ({ key, score, data }));
-const order = (a, b) => b.score - a.score || (a.key < b.key ? -1 : a.key > b.key ? 1 : a.data < b.data ? -1 : a.data > b.data ? 1 : 0);
+// Rows given as [key, score, data = key]: each data string's key and score
+// are kept here, for keyOf and scoreOf. Within a test, data strings are
+// distinct.
+const known = new Map();
+const rows = (list) => list.map(([key, score, data = key]) => {
+  known.set(data, { key, score }); // (tests run one at a time: a later test may reuse a string)
+  return data;
+});
+const keyOf = (data) => known.get(data).key;
+const scoreOf = (data) => known.get(data).score;
+const build = (list, opts) => buildFile(list, { keyOf, scoreOf, ...opts });
+const open = (url, opts) => openFile(url, { keyOf, scoreOf, ...opts });
+const order = (a, b) => b.score - a.score || compare(a.key, b.key) || compare(a.data, b.data);
 
 test("normalize", () => {
   assert.equal(normalize("St. Albert"), "stalbert");
@@ -51,13 +62,13 @@ test("finds rows by a prefix of their key, best first", async () => {
 test("a query that runs past a key still finds it", async () => {
   const list = [["Jasper", 100], ["Ja", 1]];
   for (let i = 0; i < 400; i++) list.push([`Jasper ${String(i).padStart(3, "0")} Lake`, i]);
-  const file = build(rows(list), { shardBytes: 256, summaryBytes: 1024, k: 3 });
+  const file = build(rows(list), { shardBytes: 96, summaryBytes: 384, k: 3 });
   const { fetch, log } = server(file);
   const index = await open("x", { fetch, initialBytes: 16 });
   assert.ok(index.info.shards > 10);
   let before = log.length;
-  // No key starts with the query; "Jasper" and "Ja" came with the contents
-  // (they start later shards' first keys). The query's own shard: one request.
+  // No key starts with the query; "Jasper" and "Ja" are copies at the start
+  // of the query's own shard. One request.
   assert.deepEqual((await index.lookup("jasper alberta")).records.map((r) => r.text), ["Jasper", "Ja"]);
   assert.equal(log.length - before, 1);
   before = log.length;
@@ -84,7 +95,8 @@ test("a big prefix reads its summary: the best rows, and those equal to it", asy
 
 test("matches a brute-force search", async () => {
   const rand = random(7);
-  const letters = "abcé ";
+  // Multi-byte letters too, so shared key prefixes end mid-character.
+  const letters = [..."abcé 東東𠀀𠀁"];
   const list = [];
   for (let i = 0; i < 3000; i++) {
     let key = "";
@@ -116,28 +128,21 @@ test("matches a brute-force search", async () => {
   }
 });
 
-test("keys worked out from the data aren't stored", async () => {
-  const keyOf = (data) => data.split("\t")[0];
-  const list = rows([["Paris", 9, "Paris\tFrance"], ["Paree", 3, "Paris\tFrance (slang)"]]);
-  const plain = build(list);
-  const lean = build(list, { keyOf });
-  assert.ok(lean.length < plain.length);
-  await assert.rejects(open("x", server(lean)), /built with keyOf/);
-  const index = await open("x", { ...server(lean), keyOf });
-  assert.deepEqual((await index.lookup("par")).records.map((r) => [r.key, r.text]), [["paris", "Paris\tFrance"], ["paree", "Paris\tFrance (slang)"]]);
+test("rows are their data: keys and scores come from keyOf and scoreOf", async () => {
+  const fns = { keyOf: (d) => d.split("\t")[0], scoreOf: (d) => Number(d.split("\t")[1]) };
+  const file = buildFile(["Paris\t9\tFrance", "Paree\t3\tFrance", "Parma\t5\tItaly"], fns);
+  const index = await openFile("x", { ...server(file), ...fns });
+  assert.deepEqual((await index.lookup("par")).records.map((r) => [r.key, r.score, r.text]), [["paris", 9, "Paris\t9\tFrance"], ["parma", 5, "Parma\t5\tItaly"], ["paree", 3, "Paree\t3\tFrance"]]);
+  assert.throws(() => buildFile(["a"], {}), /needs keyOf and scoreOf/);
+  await assert.rejects(openFile("x", server(file)), /needs the build's keyOf and scoreOf/);
+  assert.throws(() => buildFile(["a\tx"], fns), /non-negative integer/);
   assert.throws(() => build(rows([["a", 1, "two\nlines"]])), /line break/);
 });
 
-test("scores worked out from the data aren't stored", async () => {
-  const scoreOf = (data) => Number(data.split("\t")[1]);
-  // The last row's score disagrees with scoreOf, so it is kept.
-  const list = rows([["Paris", 9, "Paris\t9"], ["Paree", 3, "Paree\t3"], ["Parma", 5, "Parma\t1"]]);
-  const lean = build(list, { scoreOf });
-  const many = rows(Array.from({ length: 2000 }, (_, i) => [`p${i}`, (i * 7919) % 1000, `p${i}\t${(i * 7919) % 1000}`]));
-  assert.ok(build(many, { scoreOf }).length < build(many).length);
-  await assert.rejects(open("x", server(lean)), /built with scoreOf/);
-  const index = await open("x", { ...server(lean), scoreOf });
-  assert.deepEqual((await index.lookup("par")).records.map((r) => [r.key, r.score]), [["paris", 9], ["parma", 5], ["paree", 3]]);
+test("keys sort in UTF-8 byte order", () => {
+  const words = ["a", "ab", "b", "\uffff", "\ue000", "\u{20000}", "\u{10ffff}", "\ud7ff", "東", "", "é"];
+  const bytes = (w) => Buffer.from(w, "utf8");
+  assert.deepEqual([...words].sort(compare), [...words].sort((x, y) => Buffer.compare(bytes(x), bytes(y))));
 });
 
 test("a key with no letters or digits is left out: it would match every query", async () => {
@@ -162,7 +167,7 @@ test("rows are stored by column, and come back as they went in", () => {
 test("refuses a file of another format", async () => {
   const file = build(rows([["Paris", 9]]));
   new DataView(file.buffer).setUint32(4, 1, true);
-  await assert.rejects(open("x", server(file)), /is format 1; this reader reads 3/);
+  await assert.rejects(open("x", server(file)), /is format 1; this reader reads 4/);
 });
 
 test("by default, opening is one request, and a lookup at most one more", async () => {
@@ -214,7 +219,7 @@ test("a lookup finds the rows it runs past from its blob alone, and a dump has e
   const list = [["a", 7], ["ag", 5], ["agn", 3]];
   for (let i = 0; i < 2000; i++) list.push([`agnes ${pad(i)}`, i % 50]);
   for (let i = 0; i < 2000; i++) list.push([`b ${pad(i)}`, i % 50]);
-  const file = build(rows(list), { shardBytes: 1024, summaryBytes: 4096, k: 5 });
+  const file = build(rows(list), { shardBytes: 512, summaryBytes: 2048, k: 5 });
   const { fetch, log } = server(file);
   const index = await open("x", { fetch });
   const [a, b] = shardRange(index.firsts, "agnesx");

@@ -125,7 +125,7 @@ test("openPlaces reads the index, its keys and scores worked out from the lines"
 
 test("openPlaces refuses an index of another line format", async () => {
   const line = placeLine({ osm: "r1", name: "Munich", kind: "city", bbox: [11.36, 48.06, 11.72, 48.25] });
-  const file = (meta) => serve(build([{ key: placeKey(line), score: placeScore(line), data: line }], { meta, keyOf: placeKey, scoreOf: placeScore }));
+  const file = (meta) => serve(build([line], { meta, keyOf: placeKey, scoreOf: placeScore }));
   await assert.rejects(openPlaces("x", { fetch: file({ source: "osm" }) }), /of no known format; this reader reads places-2/);
   await assert.rejects(openPlaces("x", { fetch: file({ format: "places-0" }) }), /is format places-0/);
 });

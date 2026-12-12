@@ -28,8 +28,10 @@ with copies of the rows whose key its prefix starts with, the prefix itself
 included. So every lookup is its own read, filtered: nothing is kept from
 opening but the table of contents.
 
-Each shard and summary stores its rows by column (all the keys, then all the
-scores, then each tab-separated column of the data), which compresses better
+A row is a line of text. Its key and score are worked out from it by two
+functions you give both the builder and the reader, so the file stores
+neither. Each shard and summary stores its rows by column (each
+tab-separated column of every row, then the next), which compresses better
 than a row per line.
 
 The defaults favour few requests over few bytes, for hosts that bill by the
@@ -46,7 +48,9 @@ shards, 63 summaries (a chain of prefixes with the same best rows, like
 "munic", "munici", "municip", shares one) and 24 KB of contents and exact
 rows. The largest read is 244 KB. Format 3 swaps the exact rows for copies
 in the blobs (above): built from the same rows, 1,335 copies, 19 KB more in
-all, 5 KB of contents, and the same requests. For smaller reads, at the cost of more requests,
+all, 5 KB of contents, and the same requests. Format 4 sorts and front-codes
+keys by UTF-8 bytes rather than JavaScript's UTF-16, and drops the stored
+keys and scores, which the place index already left out. For smaller reads, at the cost of more requests,
 build with smaller `shardBytes` and `summaryBytes`.
 
 ## Install
@@ -68,11 +72,15 @@ Build the file in Node:
 import { writeFileSync } from "node:fs";
 import { build } from "data-places/prefixshards/build";
 
+// Each row: name, region, population.
+const keyOf = (row) => row.split("\t")[0];
+const scoreOf = (row) => Number(row.split("\t")[2]);
+
 const bytes = build([
-  { key: "Kitchener", score: 160, data: "Kitchener\tOntario, Canada" },
-  { key: "Waterloo", score: 150, data: "Waterloo\tOntario, Canada" },
+  "Kitchener\tOntario, Canada\t256885",
+  "Waterloo\tOntario, Canada\t121436",
   // ...
-]);
+], { keyOf, scoreOf });
 writeFileSync("places-v1.bin", bytes);
 ```
 
@@ -81,9 +89,9 @@ Read it in a browser (or Node 18+):
 ```js
 import { open } from "data-places/prefixshards";
 
-const index = await open("https://example.com/places-v1.bin");
+const index = await open("https://example.com/places-v1.bin", { keyOf, scoreOf });
 const { records, complete } = await index.lookup("kitch");
-records[0].text; // "Kitchener\tOntario, Canada"
+records[0].text; // "Kitchener\tOntario, Canada\t256885"
 ```
 
 Keys are compared normalized: decomposed, lowercased, accents dropped,
@@ -91,19 +99,17 @@ letters that are letters of their own folded (ł→l, ø→o, ß→ss, ı→i, �
 and anything but letters and digits dropped ("St. Albert" → "stalbert",
 "Łódź" → "lodz"). A row whose key
 has no letters or digits left would match every query, so it's left out
-(`index.info.dropped` counts them). `score` is a
-non-negative integer, higher first. `data` is text without line breaks.
+(`index.info.dropped` counts them). A score is a non-negative integer,
+higher first. A row is text without line breaks.
 
-Options to `build`: `shardBytes` (65536), `summaryBytes` (262144), `k`
-(1000), `meta` (JSON returned as `index.meta`), `keyOf` and `scoreOf`. Where
-a row's key can be worked out from its data, `keyOf` is a function that does
-it, so the file needn't store it; `scoreOf` likewise for its score (a row
-whose score it gets wrong stores its own). Pass the same functions to
-`open`. Options to `open`: `fetch`, `keyOf`, `scoreOf`, and `initialBytes`
+`keyOf` and `scoreOf` are required, and `open` must get the same ones
+`build` did: the file can't check. Other options to `build`: `shardBytes`
+(65536), `summaryBytes` (262144), `k` (1000), and `meta` (JSON returned as
+`index.meta`). Other options to `open`: `fetch`, and `initialBytes`
 (98304), the first read, which should cover the contents (if it doesn't,
 opening takes a second request).
 
-The reader reads only files of its own format (3); rebuild older files.
+The reader reads only files of its own format (4); rebuild older files. The key normalization is part of the format.
 
 Give each build its own URL: shards from two builds don't fit together.
 
