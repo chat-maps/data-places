@@ -1,5 +1,5 @@
 import { normalize, NORMALIZATION } from "./normalize.js";
-import { MAGIC, VERSION, HEADER_BYTES, Reader, fromColumns, shardRange } from "./format.js";
+import { MAGIC, VERSION, HEADER_BYTES, Reader, fromBlobText, shardRange } from "./format.js";
 
 export { normalize, NORMALIZATION };
 
@@ -23,8 +23,7 @@ class Record {
  * @param {object} [opts]
  * @param {typeof fetch} [opts.fetch]
  * @param {number} [opts.initialBytes=98304]  The first request; it usually
- *   holds the whole table of contents and the exact rows (more is read if
- *   not).
+ *   holds the whole table of contents (more is read if not).
  * @param {(data: string) => string} [opts.keyOf]  The build's keyOf, if it
  *   had one.
  * @param {(data: string) => number} [opts.scoreOf]  The build's scoreOf, if
@@ -48,15 +47,7 @@ export async function open(url, { fetch = globalThis.fetch, initialBytes = 98304
   index.meta = info.meta;
   const contentsAt = HEADER_BYTES + metaLength;
   const contentsLength = view.getUint32(12, true);
-  const exactAt = contentsAt + contentsLength;
-  const exactLength = view.getUint32(16, true);
-  index.contents(await inflate(await index.read(contentsAt, contentsLength)), exactAt + exactLength);
-  // The exact rows, each with the shard it's from.
-  const exact = exactLength ? index.parse(await inflate(await index.read(exactAt, exactLength))) : [];
-  let at = 0;
-  index.shards.forEach((shard, n) => {
-    for (let c = 0; c < shard.exact; c++) index.exactRows.push({ ...exact[at++], shard: n });
-  });
+  index.contents(await inflate(await index.read(contentsAt, contentsLength)), contentsAt + contentsLength);
   return index;
 }
 
@@ -67,8 +58,7 @@ class Index {
     this.get = (...args) => fetch(...args);
     this.chunks = []; // {start, bytes} already downloaded
     this.whole = null; // the file, if the server ignored Range
-    this.blobs = new Map(); // offset -> Promise of its rows
-    this.exactRows = []; // {key, score, text, shard}
+    this.blobs = new Map(); // offset -> Promise of {copies, rows}
   }
 
   contents(raw, at) {
@@ -86,8 +76,7 @@ class Index {
     };
     const n = r.uint();
     this.firsts = keys(n); // each shard's first key, in key order
-    this.shards = this.firsts.map((first) => ({ first, offset: 0, length: r.uint(), exact: 0 }));
-    for (const s of this.shards) s.exact = r.uint();
+    this.shards = this.firsts.map((first) => ({ first, offset: 0, length: r.uint() }));
     for (const s of this.shards) {
       s.offset = at;
       at += s.length;
@@ -110,16 +99,10 @@ class Index {
     const query = normalize(text);
     const [a, b] = shardRange(this.firsts, query);
     const summary = this.summary.get(query);
-    let rows;
-    let complete = true;
-    if (summary) {
-      // Its best longer keys; those equal to it, and the keys it runs past, came with the contents.
-      rows = [...(await this.rows([summary])), ...this.exactRows.filter((r) => query.startsWith(r.key))];
-      complete = summary.rows <= this.info.k;
-    } else {
-      // Its shards; and the keys it runs past from shards before them, which came with the contents.
-      rows = [...(await this.rows(this.shards.slice(a, b + 1))), ...this.exactRows.filter((r) => r.shard < a && query.startsWith(r.key))];
-    }
+    // Its summary, or its shards; with the first blob's copies, the rows before it that the query may run past.
+    const blobs = await this.blobsAt(summary ? [summary] : this.shards.slice(a, b + 1));
+    const rows = [...blobs[0].copies, ...blobs.flatMap((x) => x.rows)];
+    const complete = !summary || summary.rows <= this.info.k;
     const found = [];
     for (const r of rows) if (r.key.startsWith(query) || query.startsWith(r.key)) found.push(new Record(r.key, r.score, r.text));
     // Best first; then by key, then by data, so the order never depends on where a row was read from.
@@ -127,21 +110,26 @@ class Index {
     return { query, complete, records: found };
   }
 
-  // A blob's rows, with their keys and scores.
+  // A blob's copies and rows, with their keys and scores.
   parse(raw) {
-    const rows = [];
-    for (const line of fromColumns(utf8.decode(raw))) {
+    const row = (line) => {
       const a = line.indexOf("\t");
       const b = line.indexOf("\t", a + 1);
       const text = line.slice(b + 1);
       const score = line.slice(a + 1, b);
-      rows.push({ key: line.slice(0, a) || normalize(this.keyOf(text)), score: score === "" ? this.scoreOf(text) : Number(score), text });
-    }
-    return rows;
+      return { key: line.slice(0, a) || normalize(this.keyOf(text)), score: score === "" ? this.scoreOf(text) : Number(score), text };
+    };
+    const { copies, rows } = fromBlobText(utf8.decode(raw));
+    return { copies: copies.map(row), rows: rows.map(row) };
   }
 
-  // The rows of blobs that sit back to back in the file, read together.
+  /** The rows of shards or summaries (each once: without copies), as {key, score, text}. */
   async rows(blobs) {
+    return (await this.blobsAt(blobs)).flatMap((x) => x.rows);
+  }
+
+  // Blobs that sit back to back in the file, read together: each {copies, rows}.
+  async blobsAt(blobs) {
     const missing = blobs.filter((b) => !this.blobs.has(b.offset));
     if (missing.length) {
       const start = missing[0].offset;
@@ -153,7 +141,7 @@ class Index {
         this.blobs.set(b.offset, p);
       }
     }
-    return (await Promise.all(blobs.map((b) => this.blobs.get(b.offset)))).flat();
+    return Promise.all(blobs.map((b) => this.blobs.get(b.offset)));
   }
 
   async read(offset, length, short = false) {
