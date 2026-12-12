@@ -8,6 +8,7 @@
   "exports": {
     "./places": "./src/places.js",
     "./search": "./src/search.js",
+    "./boundaries": "./src/boundaries.js",
     "./fgb": "./src/fgb.js",
     "./prefixshards": "./src/prefixshards/index.js",
     "./prefixshards/build": "./src/prefixshards/build.js",
