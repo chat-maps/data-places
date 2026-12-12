@@ -61,29 +61,43 @@ function score(place, query, near) {
 }
 
 /**
+ * A place found by searchPlaces.
+ * @typedef {object} Place
+ * @property {string} osm  e.g. "r2062153": boundaryOf(osm) for its outline. "r" a
+ *   relation, "w" a way, "n" a place OSM only has as a point (no outline)
+ * @property {string} name  the place's name ("Munich")
+ * @property {string} [matched]  the other name the query found it by, if any ("München")
+ * @property {string} kind  one of KINDS, e.g. "city"
+ * @property {string} context  where it is, e.g. "Ontario, Canada"
+ * @property {[number, number, number, number]} bbox  [west, south, east, north], to 3 decimals
+ * @property {number} q  how well known it is: its QRank bucket
+ * @property {number} p  its population bucket
+ * @property {string} wikidata  e.g. "Q200166", or ""
+ * @property {string} display  where `name` isn't the name the index has it under, `name` again; else ""
+ */
+
+/**
  * Search places by name, as you type.
  *
  * @param {string} query  e.g. "waterl", "waterloo ontario", "victoria bc"
  * @param {object} [opts]
  * @param {number} [opts.limit=8]
- * @param {number[]} [opts.near]  [lon, lat]: favour places near it (a map's centre, say)
- * @param {{bbox: number[], km: number}} [opts.within]  only places within
+ * @param {[number, number]} [opts.near]  [lon, lat]: favour places near it (a map's centre, say)
+ * @param {{bbox: [number, number, number, number], km: number}} [opts.within]  only places within
  *   `km` of this box [w, s, e, n]: the neighbours of an area, not namesakes
  *   abroad
- * @param {(place: object, ctx: {query: string, exact: object[]}) => number} [opts.adjust]
+ * @param {(place: Place, ctx: {query: string, exact: Place[]}) => number} [opts.adjust]
  *   points to add to a place's score, to rank for an application: `exact`
  *   holds the places found whose name is the whole query. (The score is
  *   about 3 points per tenth of a power of ten of QRank.)
- * @param {(place: object) => boolean} [opts.filter]  keep only the places
+ * @param {(place: Place) => boolean} [opts.filter]  keep only the places
  *   it accepts (as returned: see below), before the limit: e.g.
  *   `(p) => ["country", "region"].includes(p.kind)`
  * @param {typeof fetch} [opts.fetch]
  * @param {string} [opts.index]  URL of the pointer naming the index file
  *   (default PLACES)
- * @returns {Promise<object[]>} places, best first, each once: as parsePlace
- *   gives them, with `name` the place's name and `matched` the other name the
- *   query found it by, if any ("munchen": name "Munich", matched "München").
- *   Empty for a query of one letter or digit.
+ * @returns {Promise<Place[]>} places, best first, each once. Empty for a
+ *   query of one letter or digit.
  */
 export async function searchPlaces(query, { limit = 8, near, within, adjust, filter, fetch: fetchFn = globalThis.fetch, index = PLACES } = {}) {
   const q = normalize(query);

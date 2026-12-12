@@ -21,6 +21,8 @@ await boundaryOf("Q123", { pick: (cands) => cands.find((c) => c.kind === "county
 
 `parentsOf`, `childrenOf` and `neighboursOf` read only the place's own feature: each related place comes as a summary (`osm`, `name`, `kind`, `bbox`, and `centre`, the point furthest inside it, for a label). Ask `boundaryOf(summary.osm)` for its outline.
 
+Types for editors and TypeScript come with it (`types/`, made from the code's comments by `npm run types`; a test fails if they're out of date): `Place`, `BoundaryFeature`, `BoundaryOptions`, `Candidate`, `PlaceSummary` and the rest, as `import type { BoundaryFeature } from "data-places"`.
+
 ### Command line
 
 ```bash

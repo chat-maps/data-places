@@ -93,6 +93,70 @@ async function locate(fetchFn, build, osm) {
 const ITEM = /^[Qq]\d+$/;
 
 /**
+ * Options for boundaryOf, parentsOf, childrenOf and neighboursOf.
+ * @typedef {object} BoundaryOptions
+ * @property {typeof fetch} [fetch]  the fetch to read with (default globalThis.fetch)
+ * @property {string} [base]  where the pointer and files are (default BOUNDARIES)
+ * @property {number} [maxBytes]  null for a feature bigger than this (a long coastline: slow to fetch)
+ * @property {(candidates: Candidate[]) => Candidate | string | null | undefined} [pick]
+ *   for a Wikidata item: which of its features, given them best first: one of
+ *   them (or its osm id); nothing for none of them (then null)
+ */
+
+/**
+ * One of the features OSM draws a Wikidata item as.
+ * @typedef {object} Candidate
+ * @property {string} osm  e.g. "r2768921"
+ * @property {string} kind  e.g. "city", "district"
+ * @property {number|null} admin_level
+ */
+
+/**
+ * @typedef {{type: "Polygon", coordinates: number[][][]} | {type: "MultiPolygon", coordinates: number[][][][]}} Outline
+ */
+
+/**
+ * A town's parts of one kind (its districts, say) that between them cover it.
+ * @typedef {object} PartSet
+ * @property {string} set  e.g. "L10": the parts' admin level, or kind
+ * @property {string} kind
+ * @property {number} count
+ * @property {number} coverage  how much of the town they cover, 0-1
+ * @property {string[]} ids
+ * @property {{id: string, name: string|null, name_en: string|null, lon: number, lat: number, km2: number}[]} parts
+ */
+
+/**
+ * @typedef {object} BoundaryProperties
+ * @property {string} osm  e.g. "r2062153"
+ * @property {string|null} name  its OSM name, in the local language
+ * @property {string|null} name_en
+ * @property {string} kind  e.g. "country", "region", "city", "park": one of KINDS
+ * @property {number|null} admin_level
+ * @property {string|null} wikidata  e.g. "Q200166"
+ * @property {number|null} population
+ * @property {number|null} qrank  how well known it is (Wikidata page views)
+ * @property {Record<string, string>} tags  every OSM tag
+ * @property {number} centre_lon  with centre_lat, the point furthest inside it, where a label sits best
+ * @property {number} centre_lat
+ * @property {number} [label_lon]  with label_lat, OSM's label point, if it has one
+ * @property {number} [label_lat]
+ * @property {PlaceSummary[]} parents  the places around it, nearest first
+ * @property {PlaceSummary[]} children
+ * @property {PlaceSummary[]} neighbours  places of its level it shares a border with
+ * @property {PartSet[]} [sets]  for towns, their parts
+ * @property {Candidate[]} [alternatives]  looked up by Wikidata item: its other features
+ */
+
+/**
+ * A place's outline: a GeoJSON Feature.
+ * @typedef {object} BoundaryFeature
+ * @property {"Feature"} type
+ * @property {Outline} geometry
+ * @property {BoundaryProperties} properties
+ */
+
+/**
  * A place's feature from the boundary file: a GeoJSON Feature, its geometry
  * a (Multi)Polygon and its properties osm, name, name_en, kind, admin_level,
  * wikidata, population, qrank, tags (every OSM tag), centre_lon and
@@ -119,14 +183,8 @@ const ITEM = /^[Qq]\d+$/;
  * the pointer is read again, once.
  *
  * @param {string} osm  e.g. "r2062153", as searchPlaces gives it, or a Wikidata item, "Q200166"
- * @param {object} [opts]
- * @param {typeof fetch} [opts.fetch]
- * @param {string} [opts.base]  where the pointer and files are (default BOUNDARIES)
- * @param {number} [opts.maxBytes]  null for a feature bigger than this (a long coastline: slow to fetch)
- * @param {(candidates: {osm: string, kind: string, admin_level: number|null}[]) => (object|string|null)} [opts.pick]
- *   for a Wikidata item: which of its features, given them best first: one of
- *   them (or its osm id); nothing for none of them (then null)
- * @returns {Promise<object|null>}  Throws when the file can't be read.
+ * @param {BoundaryOptions} [opts]
+ * @returns {Promise<BoundaryFeature|null>}  Throws when the file can't be read.
  */
 export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base = BOUNDARIES, maxBytes = Infinity, pick } = {}) {
   const item = ITEM.test(osm);
@@ -169,14 +227,14 @@ export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base 
  * @property {string} osm  e.g. "r2062151"
  * @property {string|null} name
  * @property {string} kind
- * @property {number[]} bbox  [west, south, east, north]
- * @property {number[]} centre  [lon, lat]: the point furthest inside its outline, where a label sits best
+ * @property {[number, number, number, number]} bbox  [west, south, east, north]
+ * @property {[number, number]} centre  [lon, lat]: the point furthest inside its outline, where a label sits best
  */
 
 /**
  * The places around a place, nearest first (its country among them).
  * @param {string} osm  or a Wikidata item, as for boundaryOf
- * @param {object} [opts]  as for boundaryOf
+ * @param {BoundaryOptions} [opts]
  * @returns {Promise<PlaceSummary[]|null>}  null if the place has no boundary
  */
 export async function parentsOf(osm, opts = {}) {
@@ -187,7 +245,7 @@ export async function parentsOf(osm, opts = {}) {
  * The places next to a place: of its admin level (or, for a part of a
  * place, its set), sharing a stretch of border.
  * @param {string} osm  or a Wikidata item, as for boundaryOf
- * @param {object} [opts]  as for boundaryOf
+ * @param {BoundaryOptions} [opts]
  * @returns {Promise<PlaceSummary[]|null>}  null if the place has no boundary
  */
 export async function neighboursOf(osm, opts = {}) {
@@ -199,7 +257,7 @@ export async function neighboursOf(osm, opts = {}) {
  * a county's towns, a city's districts, parks and universities, of mixed
  * kinds (filter by kind).
  * @param {string} osm  or a Wikidata item, as for boundaryOf
- * @param {object} [opts]  as for boundaryOf
+ * @param {BoundaryOptions} [opts]
  * @returns {Promise<PlaceSummary[]|null>}  null if the place has no boundary
  */
 export async function childrenOf(osm, opts = {}) {

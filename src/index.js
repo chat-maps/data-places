@@ -10,3 +10,13 @@
 export { searchPlaces, REGION_ABBR } from "./search.js";
 export { boundaryOf, parentsOf, neighboursOf, childrenOf, BOUNDARIES } from "./boundaries.js";
 export { KINDS, PLACES, normalize } from "./places.js";
+
+// The types, for editors and TypeScript (types/, made from these files' comments).
+/** @typedef {import("./search.js").Place} Place */
+/** @typedef {import("./boundaries.js").BoundaryFeature} BoundaryFeature */
+/** @typedef {import("./boundaries.js").BoundaryProperties} BoundaryProperties */
+/** @typedef {import("./boundaries.js").BoundaryOptions} BoundaryOptions */
+/** @typedef {import("./boundaries.js").Candidate} Candidate */
+/** @typedef {import("./boundaries.js").PlaceSummary} PlaceSummary */
+/** @typedef {import("./boundaries.js").PartSet} PartSet */
+/** @typedef {import("./boundaries.js").Outline} Outline */

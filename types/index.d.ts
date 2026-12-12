@@ -1,0 +1,11 @@
+export type Place = import("./search.js").Place;
+export type BoundaryFeature = import("./boundaries.js").BoundaryFeature;
+export type BoundaryProperties = import("./boundaries.js").BoundaryProperties;
+export type BoundaryOptions = import("./boundaries.js").BoundaryOptions;
+export type Candidate = import("./boundaries.js").Candidate;
+export type PlaceSummary = import("./boundaries.js").PlaceSummary;
+export type PartSet = import("./boundaries.js").PartSet;
+export type Outline = import("./boundaries.js").Outline;
+export { searchPlaces, REGION_ABBR } from "./search.js";
+export { boundaryOf, parentsOf, neighboursOf, childrenOf, BOUNDARIES } from "./boundaries.js";
+export { KINDS, PLACES, normalize } from "./places.js";
