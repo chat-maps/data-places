@@ -104,8 +104,14 @@ const ITEM = /^[Qq]\d+$/;
  * By Wikidata item ("Q200166") too. Where OSM draws an item more than once
  * (Kraków the city and the district around it), the best of them: the
  * best kind (a town over the municipality around it, over a park, over a
- * part of a place), then a relation over a way, then the biggest; or the one
- * `pick` chooses.
+ * part of a place), then a relation over a way, then the biggest: the one
+ * searchPlaces gives for that item. Or the one `pick` chooses, knowing what
+ * you want upfront (one read, not the best's and then yours):
+ *
+ *   boundaryOf("Q123", { pick: (cands) => cands.find((c) => c.kind === "county") })
+ *
+ * Looked up by item, its properties also have `alternatives`: the item's
+ * other features, as `pick` is given them ([] if it has only the one).
  *
  * A page open while a new build went out may hold an old pointer: its
  * files gone, or another place's bytes where this one's were. Either way
@@ -117,7 +123,8 @@ const ITEM = /^[Qq]\d+$/;
  * @param {string} [opts.base]  where the pointer and files are (default BOUNDARIES)
  * @param {number} [opts.maxBytes]  null for a feature bigger than this (a long coastline: slow to fetch)
  * @param {(candidates: {osm: string, kind: string, admin_level: number|null}[]) => (object|string|null)} [opts.pick]
- *   for a Wikidata item: which of its features, given them best first (one, or its osm id; null for none)
+ *   for a Wikidata item: which of its features, given them best first: one of
+ *   them (or its osm id); nothing for none of them (then null)
  * @returns {Promise<object|null>}  Throws when the file can't be read.
  */
 export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base = BOUNDARIES, maxBytes = Infinity, pick } = {}) {
@@ -129,8 +136,9 @@ export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base 
     try {
       const found = await locate(fetchFn, build, osm);
       let at = found[0];
+      const candidates = found.map(({ osm, kind, admin_level }) => ({ osm, kind, admin_level }));
       if (item && pick && found.length) {
-        const choice = pick(found.map(({ osm, kind, admin_level }) => ({ osm, kind, admin_level })));
+        const choice = pick(candidates);
         const want = typeof choice === "string" ? choice : choice?.osm;
         at = found.find((x) => x.osm === want);
       }
@@ -139,6 +147,7 @@ export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base 
       if (f.properties.osm !== at.osm) throw new Error(`boundary file: ${at.osm} read as ${f.properties.osm}`);
       for (const k of JSON_PROPERTIES) if (typeof f.properties[k] === "string") f.properties[k] = JSON.parse(f.properties[k]);
       for (const k of LISTS) f.properties[k] = f.properties[k]?.map(summary);
+      if (item) f.properties.alternatives = candidates.filter((c) => c.osm !== at.osm);
       if (!listsRead.has(fetchFn)) listsRead.set(fetchFn, new Map());
       const { parents = [], children = [], neighbours = [] } = f.properties;
       listsRead.get(fetchFn).set(`${base}|${at.osm}`, { parents, children, neighbours });

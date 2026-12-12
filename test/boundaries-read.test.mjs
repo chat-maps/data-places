@@ -11,9 +11,15 @@ import { BOUNDARIES, boundaryOf, parentsOf, neighboursOf, childrenOf } from "../
 const FIXTURE = new URL("./fixtures/boundaries-sample.fgb", import.meta.url).pathname;
 
 // The published files for the fixture, by name: boundaries.json, .fgb, .idx.
-// Tiny pages, so a lookup has more than one to pick from.
+// Tiny pages, so a lookup has more than one to pick from. Two Wikidata
+// items: Q10, drawn twice (County, best, and Township), and Q20 (Square).
+const ITEMS = [
+  { wikidata: "Q10", osm: "r8", kind: "county", admin_level: 6 },
+  { wikidata: "Q10", osm: "r10", kind: "localadmin", admin_level: 8 },
+  { wikidata: "Q20", osm: "r1", kind: "city", admin_level: 8 },
+];
 function boundaryFiles() {
-  const { pointer, idx } = boundaryIndex(FIXTURE, { pageBytes: 64 });
+  const { pointer, idx } = boundaryIndex(FIXTURE, { pageBytes: 64, items: ITEMS });
   return { pointer, files: { "boundaries.json": new TextEncoder().encode(JSON.stringify(pointer)), [pointer.fgb]: new Uint8Array(readFileSync(FIXTURE)), [pointer.idx]: idx } };
 }
 
@@ -55,6 +61,45 @@ test("a place's feature by id: its outline, with its lists and tags parsed", asy
   assert.equal((await boundaryOf("w2", opts)).geometry.type, "MultiPolygon");
   assert.equal(await boundaryOf("r999", opts), null);
   assert.equal(await boundaryOf("n5", opts), null);
+});
+
+test("by Wikidata item: the best of its features, the others as alternatives", async () => {
+  const { opts } = fresh();
+  const county = await boundaryOf("Q10", opts);
+  assert.equal(county.properties.osm, "r8");
+  assert.deepEqual(county.properties.alternatives, [{ osm: "r10", kind: "localadmin", admin_level: 8 }]);
+  assert.equal((await boundaryOf("q10", opts)).properties.osm, "r8");
+  const square = await boundaryOf("Q20", opts);
+  assert.deepEqual([square.properties.osm, square.properties.alternatives], ["r1", []]);
+  assert.equal(await boundaryOf("Q99", opts), null);
+  // By OSM id: no alternatives.
+  assert.equal((await boundaryOf("r8", opts)).properties.alternatives, undefined);
+  // And its lists.
+  assert.deepEqual((await parentsOf("Q10", opts)).map((p) => p.osm), ["r3"]);
+  assert.deepEqual((await childrenOf("Q10", opts)).map((p) => p.osm), ["r9", "r10"]);
+});
+
+test("by Wikidata item, with pick: the one it chooses, read alone", async () => {
+  const { pointer, opts, asked } = fresh();
+  const given = [];
+  const town = await boundaryOf("Q10", { ...opts, pick: (cands) => (given.push(cands), cands.find((c) => c.kind === "localadmin")) });
+  assert.deepEqual(given, [[{ osm: "r8", kind: "county", admin_level: 6 }, { osm: "r10", kind: "localadmin", admin_level: 8 }]]);
+  assert.equal(town.properties.osm, "r10");
+  assert.deepEqual(town.properties.alternatives, [{ osm: "r8", kind: "county", admin_level: 6 }]);
+  // The header and Township's feature: not County's.
+  assert.equal(asked.filter(([name]) => name === pointer.fgb).length, 2);
+  // Its osm id will do; nothing is none of them.
+  assert.equal((await boundaryOf("Q10", { ...opts, pick: () => "r10" })).properties.osm, "r10");
+  assert.equal(await boundaryOf("Q10", { ...opts, pick: (cands) => cands.find((c) => c.kind === "country") }), null);
+  assert.equal((await boundaryOf("Q10", { ...opts, pick: (cands) => cands.find((c) => c.kind === "country") ?? cands[0] })).properties.osm, "r8");
+});
+
+test("the id index: an item's lines best first, on one page", () => {
+  const { pointer, files } = boundaryFiles();
+  const lines = new TextDecoder().decode(files[pointer.idx]).split("\n").filter(Boolean);
+  assert.deepEqual(lines.filter((l) => l.startsWith("Q10\t")).map((l) => l.split("\t").slice(3)), [["r8", "county", "6"], ["r10", "localadmin", "8"]]);
+  const firsts = pointer.pages.map(([id]) => id);
+  assert.equal(new Set(firsts).size, firsts.length, "no item split across pages");
 });
 
 test("maxBytes: null for a feature bigger than that", async () => {
