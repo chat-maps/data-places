@@ -22,9 +22,10 @@ export function cacheDir(env = process.env) {
 
 /**
  * A fetch that answers pointer requests from the cache when it can.
- * @param {{ dir?: string, maxAge?: number, fetch?: typeof fetch, now?: () => number }} [opts]
+ * @param {{ dir?: string, maxAge?: number, fetch?: typeof fetch, now?: () => number, onKept?: (url: string) => void }} [opts]
+ *   onKept: called for each pointer answered from the cache
  */
-export function pointerCache({ dir = cacheDir(), maxAge = MAX_AGE, fetch: fetchFn = globalThis.fetch, now = Date.now } = {}) {
+export function pointerCache({ dir = cacheDir(), maxAge = MAX_AGE, fetch: fetchFn = globalThis.fetch, now = Date.now, onKept = () => {} } = {}) {
   const asked = new Set(); // pointers asked for in this run
   const fileOf = (url) => join(dir, createHash("sha256").update(url).digest("hex").slice(0, 32) + ".json");
   return async (url, init = {}) => {
@@ -35,7 +36,7 @@ export function pointerCache({ dir = cacheDir(), maxAge = MAX_AGE, fetch: fetchF
       asked.add(url);
       try {
         const kept = JSON.parse(readFileSync(file, "utf8"));
-        if (kept.url === url && now() - kept.at < maxAge) return new Response(kept.body, { status: 200, headers: { "content-type": "application/json" } });
+        if (kept.url === url && now() - kept.at < maxAge) return onKept(url), new Response(kept.body, { status: 200, headers: { "content-type": "application/json" } });
       } catch {
         // none kept, or unreadable: ask
       }
