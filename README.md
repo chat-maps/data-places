@@ -75,11 +75,25 @@ L.geoJSON(kitchener).addTo(map);
 
 ## Using from the command line
 
+### Autosuggest
+
+Use the autosuggest endpoint to map names to OSM ids or Wikidata IDs.
+
 ```bash
 $ npx @cldellow/places search kitchener --limit 2
 
 {"osm":"r2062153","name":"Kitchener","kind":"city","context":"Ontario, Canada","bbox":[-80.573,43.354,-80.378,43.507],"q":53,"p":54,"wikidata":"Q200166","display":""}
 {"osm":"r6059100","name":"Kitchener","kind":"village","context":"New South Wales, Australia","bbox":[151.335,-32.903,151.399,-32.861],"q":0,"p":27,"wikidata":"","display":""}
+```
+
+### Boundaries
+
+Once you have OSM ids or Wikidata IDs, you can query for properties of that object's boundary.
+
+```bash
+$ npx @cldellow/places boundary Q200166
+
+{"type":"Feature","properties":{"osm":"r2062153","name":"Kitchener","kind":"city","admin_level":8,"wikidata":"Q200166","population":256855,...},"geometry":{"type":"Polygon","coordinates":[[[-80.5734577,43.4322663],[-80.5164311,43.3803563],...]]}}
 ```
 
 Results are returned as GeoJSON lines, use `jq` to wrap in a `FeatureCollection` if desired:
