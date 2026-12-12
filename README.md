@@ -21,6 +21,18 @@ await boundaryOf("Q123", { pick: (cands) => cands.find((c) => c.kind === "county
 
 `parentsOf`, `childrenOf` and `neighboursOf` read only the place's own feature: each related place comes as a summary (`osm`, `name`, `kind`, `bbox`, and `centre`, the point furthest inside it, for a label). Ask `boundaryOf(summary.osm)` for its outline.
 
+### Command line
+
+```bash
+npx github:chat-maps/data-places search "waterl" --near -80.5,43.5
+npx github:chat-maps/data-places boundary Q200166 > kitchener.geojson
+npx github:chat-maps/data-places boundary r2062153,Q90 > places.geojsonl   # several (or as separate arguments)
+npx github:chat-maps/data-places boundary Q31487 --kind district         # an item drawn more than once: the one of that kind
+npx github:chat-maps/data-places neighbours r2062153                     # also parents, children
+```
+
+Output is one JSON object a line, for every command: a place, a summary, or an outline (a GeoJSON Feature: newline-delimited GeoJSON, which GDAL and QGIS read). For one GeoJSON file, `places boundary r1,r2 | jq -s '{type: "FeatureCollection", features: .}' > places.geojson`. An id not found is reported on stderr and exits 1, the others still printed. `--places` and `--boundaries` point it at other copies of the files. `places --help` lists everything.
+
 The package exports `searchPlaces`, `boundaryOf`, `parentsOf`, `neighboursOf`, `childrenOf`, `normalize` (how a query and a name are compared), `KINDS`, `REGION_ABBR`, and the data's addresses `PLACES` and `BOUNDARIES`. Everything else is internal.
 
 ## What's here
@@ -32,6 +44,7 @@ The package exports `searchPlaces`, `boundaryOf`, `parentsOf`, `neighboursOf`, `
 - **`src/boundaries.js`:** places' outlines from the published boundary file: `boundaryOf(osm)` (a GeoJSON Feature, its lists and tags parsed), and `parentsOf(osm)`, `neighboursOf(osm)` and `childrenOf(osm)` (summaries of the places, from its feature), a range request or two each; `BOUNDARIES`, the pointer's address.
 - **`src/prefixshards/`:** the index's file format: prefix search in one static file, read with HTTP range requests. See [docs/prefixshards.md](docs/prefixshards.md), and [docs/format.md](docs/format.md) for the file format. It was chat-maps/prefixshards until it moved here.
 - **`src/fgb.js`:** a small FlatGeobuf reader for one feature at a time, by byte range.
+- **`bin/places.mjs`:** the command line (above), over the public functions only.
 - **`src/index.js`:** the package's one entry point (above). The website imports it, pinned to a commit in its `package.json`.
 
 ## Building

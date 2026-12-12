@@ -8,12 +8,20 @@
   "exports": {
     ".": "./src/index.js"
   },
-  "files": ["src"],
+  "bin": {
+    "places": "bin/places.mjs"
+  },
+  "files": [
+    "src",
+    "bin"
+  ],
   "scripts": {
     "build": "node tools/build-places-osm.mjs",
     "test": "node --test test/*.test.mjs"
   },
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "devDependencies": {
     "@duckdb/node-api": "^2.0.1-r.1",
     "flatgeobuf": "4.7.0"
