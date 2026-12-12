@@ -19,10 +19,7 @@ const JSON_PROPERTIES = ["tags", "parents", "children", "neighbours", "sets"];
 // The lists of related places: stored as rows, [osm, name, kind, w, s, e,
 // n, lon, lat], given as PlaceSummary objects.
 const LISTS = ["parents", "children", "neighbours"];
-const summary = (p) =>
-  typeof p === "string"
-    ? { osm: p } // (builds before summaries listed ids only)
-    : { osm: p[0], name: p[1], kind: p[2], bbox: p.slice(3, 7), centre: p.slice(7, 9) };
+const summary = ([osm, name, kind, w, s, e, n, lon, lat]) => ({ osm, name, kind, bbox: [w, s, e, n], centre: [lon, lat] });
 
 // The open build (pointer, header, pages read), per fetch function and address.
 const opened = new WeakMap();

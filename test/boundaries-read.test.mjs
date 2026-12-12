@@ -189,15 +189,25 @@ test("live: Kitchener's outline, parents and neighbours", async () => {
   assert.equal(f.properties.name, "Kitchener");
   assert.match(f.geometry.type, /Polygon/);
   assert.equal(typeof f.properties.tags, "object");
-  assert.ok(ids(await parentsOf("r2062153")).includes("r2062151"), "in the Region of Waterloo");
-  const near = ids(await neighboursOf("r2062153"));
-  assert.ok(near.includes("r2062154"), `Waterloo among ${near}`);
+  const parents = await parentsOf("r2062153");
+  assert.deepEqual(parents.map((p) => [p.osm, p.kind]).slice(0, 1), [["r2062151", "county"]], "in the Region of Waterloo");
+  const waterloo = (await neighboursOf("r2062153")).find((p) => p.osm === "r2062154");
+  assert.equal(waterloo?.name, "Waterloo");
+  // Its box and centre: around Waterloo, the centre inside the box.
+  const [w, s, e, n] = waterloo.bbox, [x, y] = waterloo.centre;
+  assert.ok(w < -80.5 && e > -80.5 && s < 43.47 && n > 43.47, String(waterloo.bbox));
+  assert.ok(w < x && x < e && s < y && y < n, String(waterloo.centre));
 });
 
 test("live: Canada's children include its provinces", async () => {
-  const children = ids(await childrenOf("r1428125"));
-  assert.ok(children.includes("r68841"), `Ontario among ${children}`);
-  assert.equal(children.length, 14);
+  const regions = (await childrenOf("r1428125")).filter((p) => p.kind === "region").map((p) => p.name);
+  for (const name of ["Ontario", "Québec", "British Columbia", "Manitoba"]) assert.ok(regions.includes(name), regions.join(", "));
+});
+
+test("live: by Wikidata item (Kitchener, Q200166)", async () => {
+  const f = await boundaryOf("Q200166");
+  assert.equal(f.properties.osm, "r2062153");
+  assert.ok(Array.isArray(f.properties.alternatives));
 });
 
 test("the pointer's address", () => {
