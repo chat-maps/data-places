@@ -32,6 +32,8 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
 .tabs button { font: inherit; font-size: 13px; padding: 5px 10px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: none; cursor: pointer; color: #59636e; }
 .tabs button[aria-selected="true"] { border-color: #d0d7de; background: #fff; color: #1f2328; font-weight: 600; margin-bottom: -1px; }
 .tabs button:disabled { cursor: default; opacity: 0.5; }
+.list li.group { cursor: default; background: none; padding: 8px 6px 2px; font-size: 12px; font-weight: 600; color: #59636e; text-transform: capitalize; }
+.list li.group:first-child { padding-top: 2px; }
 .list { flex: 1; overflow-y: auto; min-height: 0; padding-top: 4px; }
 
 #log table { width: 100%; border-collapse: collapse; font-size: 13px; }

@@ -144,7 +144,7 @@ async function show(id) {
     b.onclick = () => {
       tab = key;
       for (const x of buttons) x.setAttribute("aria-selected", x === b);
-      body.replaceChildren(...items(places));
+      body.replaceChildren(...(key === "parents" ? items(places) : grouped(places)));
     };
     return b;
   });
@@ -167,9 +167,23 @@ async function show(id) {
   if (open) { const was = tab; buttons[keys.indexOf(open)].click(); tab = was; }
 }
 
+// A box's area, in square degrees of longitude at the equator: near enough to compare.
+const area = ([w, s, e, n]) => (e - w) * (n - s) * Math.cos(((s + n) / 2) * Math.PI / 180);
+const median = (xs) => xs.sort((a, b) => a - b)[xs.length >> 1];
+
+// Neighbours and children, grouped by kind: the kinds with the biggest
+// places first (by their median box), and in each, the biggest first.
+// (Parents are already in order: nearest first.)
+function grouped(places = []) {
+  const kinds = Map.groupBy(places, (s) => s.kind);
+  return [...kinds].map(([kind, xs]) => ({ kind, xs: xs.toSorted((a, b) => area(b.bbox) - area(a.bbox)), size: median(xs.map((x) => area(x.bbox))) }))
+    .sort((a, b) => b.size - a.size)
+    .flatMap(({ kind, xs }) => [el("li", { className: "group", textContent: `${kind.replace("_", " ")} (${xs.length})` }), ...items(xs, false)]);
+}
+
 // Related places: hover to see the box, click to go there.
-const items = (places = []) => places.map((s) => {
-  const li = el("li", {}, s.name ?? s.osm, " ", el("span", { className: "kind", textContent: s.kind }));
+const items = (places = [], kinds = true) => places.map((s) => {
+  const li = el("li", {}, s.name ?? s.osm, " ", kinds ? el("span", { className: "kind", textContent: s.kind }) : null);
   li.onclick = () => go(s.osm);
   if (s.bbox) {
     li.onmouseenter = () => hover.show(s.bbox);
