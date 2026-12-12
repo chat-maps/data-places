@@ -2,16 +2,29 @@
 
 [Chat Maps](https://www.furfle.com)' place index (search as you type) and boundary file (places' outlines), both built from OpenStreetMap in one pass. Also the readers for their formats, which [chat-maps/website](https://github.com/chat-maps/website) depends on so that the app and the builder agree on them.
 
+## Use
+
+```js
+import { searchPlaces, boundaryOf, parentsOf, neighboursOf } from "data-places";
+
+const places = await searchPlaces("waterl", { near: [-80.5, 43.5] });
+// [{ osm: "r2062154", name: "Waterloo", kind: "city", context: "Ontario, Canada", bbox: [w, s, e, n], ... }, ...]
+const outline = await boundaryOf(places[0].osm); // a GeoJSON Feature, or null for a place known only as a point
+await neighboursOf("r2062153"); // Kitchener's: Cambridge, Waterloo, ...
+```
+
+The package exports `searchPlaces`, `boundaryOf`, `parentsOf`, `neighboursOf`, `childrenOf`, `normalize` (how a query and a name are compared), `KINDS`, `REGION_ABBR`, and the data's addresses `PLACES` and `BOUNDARIES`. Everything else is internal.
+
 ## What's here
 
 - **`tools/build-places-osm.mjs`:** the build. It reads the filtered planet extract, writes the place index (`tools/place-index.mjs`, `tools/place-names.mjs`) and the boundary file (`tools/boundaries.mjs`, `tools/place-parts.mjs`, `tools/osm-relations.mjs`), and uses DuckDB as its working database. Its header says what counts as a place.
 - **`tools/relayout-place-index.mjs`:** rebuilds the published index from its own lines with the current settings. Use it for a layout or meta change that needs no OSM build. It can't change the line format itself.
 - **`src/places.js`:** the index's line format (`KINDS`, `normalize`, `placeKey`, `placeScore`, `parsePlace`), its id `PLACE_FORMAT`, `openPlaces` to read an index file, and `PLACES`, the pointer's address.
 - **`src/search.js`:** `searchPlaces(query, { limit, near, within, adjust, filter })`, search as you type over the published index: names matched by their start, narrowed by words of context ("waterloo ontario", "victoria bc"), ranked by QRank and population, whole names typed, and nearness. `adjust` lets an application add its own ranking, and `filter` keep only the places it wants (kinds, countries…), before the limit.
-- **`src/boundaries.js`:** places' outlines from the published boundary file: `boundaryOf(osm)` (a GeoJSON Feature, its lists and tags parsed), `parentsOf(osm)` and `neighboursOf(osm)`, each a couple of range requests; `BOUNDARIES`, the pointer's address.
+- **`src/boundaries.js`:** places' outlines from the published boundary file: `boundaryOf(osm)` (a GeoJSON Feature, its lists and tags parsed), `parentsOf(osm)` (ids), and `neighboursOf(osm)` and `childrenOf(osm)` (features), a range request or two each; `BOUNDARIES`, the pointer's address.
 - **`src/prefixshards/`:** the index's file format: prefix search in one static file, read with HTTP range requests. See [docs/prefixshards.md](docs/prefixshards.md), and [docs/format.md](docs/format.md) for the file format. It was chat-maps/prefixshards until it moved here.
 - **`src/fgb.js`:** a small FlatGeobuf reader for one feature at a time, by byte range.
-- **Package exports:** `data-places/places`, `data-places/fgb`, `data-places/prefixshards` (the reader) and `data-places/prefixshards/build`. Website imports the first three and, in its tests, `data-places/boundary-index`. It pins this repo to a commit in its `package.json`.
+- **`src/index.js`:** the package's one entry point (above). The website imports it, pinned to a commit in its `package.json`.
 
 ## Building
 

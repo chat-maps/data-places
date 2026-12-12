@@ -139,8 +139,26 @@ export async function parentsOf(osm, opts = {}) {
  * @returns {Promise<object[]|null>}
  */
 export async function neighboursOf(osm, opts = {}) {
+  return related(osm, "neighbours", opts);
+}
+
+/**
+ * The places inside a place whose nearest parent it is: a country's regions,
+ * a county's towns, a city's districts, parks and universities, of mixed
+ * kinds (filter by properties.kind). Their features, as boundaryOf gives
+ * them; null if the place has no boundary.
+ * @param {string} osm
+ * @param {object} [opts]  as for boundaryOf
+ * @returns {Promise<object[]|null>}
+ */
+export async function childrenOf(osm, opts = {}) {
+  return related(osm, "children", opts);
+}
+
+// The features of the places a place's list names (neighbours, children).
+async function related(osm, list, opts) {
   const f = await boundaryOf(osm, opts);
   if (!f) return null;
-  const found = await Promise.all((f.properties.neighbours ?? []).map((id) => boundaryOf(id, opts)));
+  const found = await Promise.all((f.properties[list] ?? []).map((id) => boundaryOf(id, opts)));
   return found.filter(Boolean);
 }
