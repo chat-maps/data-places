@@ -47,9 +47,11 @@ test("a place's feature by id: its outline, with its lists and tags parsed", asy
   assert.equal(f.type, "Feature");
   assert.equal(f.geometry.type, "Polygon");
   assert.equal(f.properties.name, "Square");
-  assert.deepEqual(f.properties.parents, ["r3"]);
-  assert.deepEqual(f.properties.children, ["w2"]);
-  assert.deepEqual(f.properties.neighbours, ["r4"]);
+  // Its lists: summaries of the places, with their boxes and centres.
+  assert.deepEqual(f.properties.parents, [{ osm: "r3", name: "Région à accents", kind: "region", bbox: [-1, -1, 3, 2], centre: [0.5, 0.5] }]);
+  assert.deepEqual(f.properties.children.map((p) => p.osm), ["w2"]);
+  assert.deepEqual(f.properties.neighbours, [{ osm: "r4", name: "East", kind: "town", bbox: [1, 0, 2, 1], centre: [1.5, 0.5] }]);
+  assert.deepEqual([f.properties.centre_lon, f.properties.centre_lat], [0.64844, 0.64844]);
   assert.equal((await boundaryOf("w2", opts)).geometry.type, "MultiPolygon");
   assert.equal(await boundaryOf("r999", opts), null);
   assert.equal(await boundaryOf("n5", opts), null);
@@ -61,28 +63,35 @@ test("maxBytes: null for a feature bigger than that", async () => {
   assert.equal((await boundaryOf("r1", { ...opts, maxBytes: 1e6 })).properties.name, "Square");
 });
 
-test("parentsOf: nearest first; not read again once the feature has been", async () => {
+const ids = (list) => list.map((p) => p.osm);
+
+test("parentsOf: nearest first, from the one feature; not read again once it has been", async () => {
   const { opts, asked } = fresh();
-  assert.deepEqual(await parentsOf("w7", opts), ["r10", "r8", "r3"]);
+  const parents = await parentsOf("w7", opts);
+  assert.deepEqual(ids(parents), ["r10", "r8", "r3"]);
+  assert.deepEqual(parents[0], { osm: "r10", name: "Township", kind: "localadmin", bbox: [-0.9, 1.2, -0.1, 1.9], centre: [-0.55, 1.55] });
   const before = asked.length;
-  assert.deepEqual(await parentsOf("w7", opts), ["r10", "r8", "r3"]);
+  assert.deepEqual(ids(await parentsOf("w7", opts)), ["r10", "r8", "r3"]);
+  // And its other lists: from the feature already read.
+  assert.deepEqual(await childrenOf("w7", opts), []);
   assert.equal(asked.length, before);
-  assert.deepEqual(await parentsOf("n5", opts), []);
+  assert.deepEqual(await parentsOf("r3", opts), []);
+  assert.equal(await parentsOf("n5", opts), null);
 });
 
-test("neighboursOf: the features of the places next to it", async () => {
-  const { opts } = fresh();
-  const near = await neighboursOf("r1", opts);
-  assert.deepEqual(near.map((f) => [f.properties.osm, f.properties.name]), [["r4", "East"]]);
-  assert.equal(near[0].geometry.type, "Polygon");
+test("neighboursOf: the places next to it", async () => {
+  const { pointer, opts, asked } = fresh();
+  assert.deepEqual(ids(await neighboursOf("r1", opts)), ["r4"]);
+  // Two reads of the file: its header and r1's feature, not r4's.
+  assert.equal(asked.filter(([name]) => name === pointer.fgb).length, 2);
   assert.deepEqual(await neighboursOf("r8", opts), []);
   assert.equal(await neighboursOf("n5", opts), null);
 });
 
-test("childrenOf: the features of the places whose nearest parent it is", async () => {
+test("childrenOf: the places whose nearest parent it is", async () => {
   const { opts } = fresh();
-  assert.deepEqual((await childrenOf("r3", opts)).map((f) => [f.properties.osm, f.properties.name]), [["r1", "Square"], ["r4", "East"]]);
-  assert.deepEqual((await childrenOf("r8", opts)).map((f) => f.properties.osm), ["r9", "r10"]);
+  assert.deepEqual((await childrenOf("r3", opts)).map((p) => [p.osm, p.name]), [["r1", "Square"], ["r4", "East"]]);
+  assert.deepEqual(ids(await childrenOf("r8", opts)), ["r9", "r10"]);
   assert.deepEqual(await childrenOf("r4", opts), []);
   assert.equal(await childrenOf("n5", opts), null);
 });
@@ -135,14 +144,15 @@ test("live: Kitchener's outline, parents and neighbours", async () => {
   assert.equal(f.properties.name, "Kitchener");
   assert.match(f.geometry.type, /Polygon/);
   assert.equal(typeof f.properties.tags, "object");
-  assert.ok((await parentsOf("r2062153")).includes("r2062151"), "in the Region of Waterloo");
-  const near = await neighboursOf("r2062153");
-  assert.ok(near.some((n) => n.properties.name === "Waterloo"), near.map((n) => n.properties.name).join(", "));
+  assert.ok(ids(await parentsOf("r2062153")).includes("r2062151"), "in the Region of Waterloo");
+  const near = ids(await neighboursOf("r2062153"));
+  assert.ok(near.includes("r2062154"), `Waterloo among ${near}`);
 });
 
 test("live: Canada's children include its provinces", async () => {
-  const regions = (await childrenOf("r1428125")).filter((f) => f.properties.kind === "region").map((f) => f.properties.name_en || f.properties.name);
-  for (const name of ["Ontario", "Quebec", "British Columbia", "Nunavut"]) assert.ok(regions.includes(name), regions.join(", "));
+  const children = ids(await childrenOf("r1428125"));
+  assert.ok(children.includes("r68841"), `Ontario among ${children}`);
+  assert.equal(children.length, 14);
 });
 
 test("the pointer's address", () => {

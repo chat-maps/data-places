@@ -10,8 +10,10 @@ import { searchPlaces, boundaryOf, parentsOf, neighboursOf } from "data-places";
 const places = await searchPlaces("waterl", { near: [-80.5, 43.5] });
 // [{ osm: "r2062154", name: "Waterloo", kind: "city", context: "Ontario, Canada", bbox: [w, s, e, n], ... }, ...]
 const outline = await boundaryOf(places[0].osm); // a GeoJSON Feature, or null for a place known only as a point
-await neighboursOf("r2062153"); // Kitchener's: Cambridge, Waterloo, ...
+await neighboursOf("r2062153"); // Kitchener's: [{ osm: "r2062152", name: "Cambridge", kind, bbox, centre }, ...]
 ```
+
+`parentsOf`, `childrenOf` and `neighboursOf` read only the place's own feature: each related place comes as a summary (`osm`, `name`, `kind`, `bbox`, and `centre`, the point furthest inside it, for a label). Ask `boundaryOf(summary.osm)` for its outline.
 
 The package exports `searchPlaces`, `boundaryOf`, `parentsOf`, `neighboursOf`, `childrenOf`, `normalize` (how a query and a name are compared), `KINDS`, `REGION_ABBR`, and the data's addresses `PLACES` and `BOUNDARIES`. Everything else is internal.
 
@@ -21,7 +23,7 @@ The package exports `searchPlaces`, `boundaryOf`, `parentsOf`, `neighboursOf`, `
 - **`tools/relayout-place-index.mjs`:** rebuilds the published index from its own lines with the current settings. Use it for a layout or meta change that needs no OSM build. It can't change the line format itself.
 - **`src/places.js`:** the index's line format (`KINDS`, `normalize`, `placeKey`, `placeScore`, `parsePlace`), its id `PLACE_FORMAT`, `openPlaces` to read an index file, and `PLACES`, the pointer's address.
 - **`src/search.js`:** `searchPlaces(query, { limit, near, within, adjust, filter })`, search as you type over the published index: names matched by their start, narrowed by words of context ("waterloo ontario", "victoria bc"), ranked by QRank and population, whole names typed, and nearness. `adjust` lets an application add its own ranking, and `filter` keep only the places it wants (kinds, countries…), before the limit.
-- **`src/boundaries.js`:** places' outlines from the published boundary file: `boundaryOf(osm)` (a GeoJSON Feature, its lists and tags parsed), `parentsOf(osm)` (ids), and `neighboursOf(osm)` and `childrenOf(osm)` (features), a range request or two each; `BOUNDARIES`, the pointer's address.
+- **`src/boundaries.js`:** places' outlines from the published boundary file: `boundaryOf(osm)` (a GeoJSON Feature, its lists and tags parsed), and `parentsOf(osm)`, `neighboursOf(osm)` and `childrenOf(osm)` (summaries of the places, from its feature), a range request or two each; `BOUNDARIES`, the pointer's address.
 - **`src/prefixshards/`:** the index's file format: prefix search in one static file, read with HTTP range requests. See [docs/prefixshards.md](docs/prefixshards.md), and [docs/format.md](docs/format.md) for the file format. It was chat-maps/prefixshards until it moved here.
 - **`src/fgb.js`:** a small FlatGeobuf reader for one feature at a time, by byte range.
 - **`src/index.js`:** the package's one entry point (above). The website imports it, pinned to a commit in its `package.json`.
@@ -113,7 +115,9 @@ Each feature has:
 | `tags` | OSM: every tag, as a JSON object |
 | `kind` | derived, as in the index |
 | `qrank` | Wikidata QRank |
-| `parents` | derived: the places around it, nearest first |
+| `centre_lon`, `centre_lat` | derived: the centre of the biggest circle inside it |
+| `label_lon`, `label_lat` | OSM: its label node, else its admin centre; none without one |
+| `parents` | derived: the places around it, nearest first, each `{osm, name, kind, bbox, centre}` (as are children and neighbours) |
 | `children` | derived: the places whose nearest parent it is |
 | `neighbours` | derived: places of its admin level (or parts of its set) that share a stretch of border with it |
 | `sets` | derived, towns only: their parts by set (an admin level, or `place`), with the kind, count, share of the town covered, and ids |

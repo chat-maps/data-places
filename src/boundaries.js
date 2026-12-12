@@ -5,9 +5,9 @@
 // lists). Once the pointer and the file's header are in, an outline is two
 // small reads: its page of the id index, and its feature.
 //
-//   import { boundaryOf, neighboursOf } from "data-places/boundaries";
+//   import { boundaryOf, parentsOf } from "data-places";
 //   const f = await boundaryOf("r2062153"); // Kitchener: a GeoJSON Feature
-//   f.properties.parents; // ["r2062151", ...], nearest first
+//   await parentsOf("r2062153"); // [{ osm: "r2062151", name: "Region of Waterloo", kind, bbox, centre }, ...], nearest first
 
 import { readHeader, readFeature } from "./fgb.js";
 
@@ -16,12 +16,15 @@ export const BOUNDARIES = "https://files.furfle.com/site/boundaries/";
 
 // Properties stored as JSON text (FlatGeobuf's are flat), returned parsed.
 const JSON_PROPERTIES = ["tags", "parents", "children", "neighbours", "sets"];
+// The lists of related places, each a PlaceSummary.
+const LISTS = ["parents", "children", "neighbours"];
 
 // The open build (pointer, header, pages read), per fetch function and address.
 const opened = new WeakMap();
-// Each place's parents as read, per fetch function, by address and id: so
-// parentsOf needn't read a big outline again.
-const parentsRead = new WeakMap();
+// Each place's lists (parents, children, neighbours) as read, per fetch
+// function, by address and id: so parentsOf and the rest needn't read a big
+// outline again.
+const listsRead = new WeakMap();
 
 /** `len` bytes from `offset`, refused unless the server sends just those (not the whole 2 GB file). */
 async function range(fetchFn, url, offset, len) {
@@ -80,10 +83,12 @@ async function locate(fetchFn, build, osm) {
 /**
  * A place's feature from the boundary file: a GeoJSON Feature, its geometry
  * a (Multi)Polygon and its properties osm, name, name_en, kind, admin_level,
- * wikidata, population, qrank, tags (every OSM tag), parents (the places
- * around it, nearest first), children, neighbours (places of its level it
- * shares a border with) and, for towns, sets (their parts); or null if it
- * has none (a place known only as a point, "n123").
+ * wikidata, population, qrank, tags (every OSM tag), centre_lon and
+ * centre_lat (the point furthest inside it), label_lon and label_lat (OSM's
+ * label point, if it has one), parents (the places around it, nearest
+ * first), children, neighbours (places of its level it shares a border
+ * with), each a list of PlaceSummary, and, for towns, sets (their parts);
+ * or null if it has none (a place known only as a point, "n123").
  *
  * A page open while a new build went out may hold an old pointer: its
  * files gone, or another place's bytes where this one's were. Either way
@@ -106,8 +111,11 @@ export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base 
       const f = readFeature(await range(fetchFn, build.url, at[0], at[1]), build.header);
       if (f.properties.osm !== osm) throw new Error(`boundary file: ${osm} read as ${f.properties.osm}`);
       for (const k of JSON_PROPERTIES) if (typeof f.properties[k] === "string") f.properties[k] = JSON.parse(f.properties[k]);
-      if (!parentsRead.has(fetchFn)) parentsRead.set(fetchFn, new Map());
-      parentsRead.get(fetchFn).set(`${base}|${osm}`, f.properties.parents ?? []);
+      // (Builds before summaries listed ids only: read as summaries with just the id.)
+      for (const k of LISTS) f.properties[k] = f.properties[k]?.map((p) => (typeof p === "string" ? { osm: p } : p));
+      if (!listsRead.has(fetchFn)) listsRead.set(fetchFn, new Map());
+      const { parents = [], children = [], neighbours = [] } = f.properties;
+      listsRead.get(fetchFn).set(`${base}|${osm}`, { parents, children, neighbours });
       return f;
     } catch (err) {
       if (attempt > 0) throw err;
@@ -118,25 +126,33 @@ export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base 
 }
 
 /**
- * The places around a place, nearest first (its country among them): their
- * ids, [] if it has no boundary. Not read again if its feature has been.
+ * A place in a list of the places related to another (parents, children,
+ * neighbours): enough to list it, draw it as a box and label it without
+ * reading its own feature (boundaryOf(summary.osm) for its outline).
+ * @typedef {object} PlaceSummary
+ * @property {string} osm  e.g. "r2062151"
+ * @property {string|null} name
+ * @property {string} kind
+ * @property {number[]} bbox  [west, south, east, north]
+ * @property {number[]} centre  [lon, lat]: the point furthest inside its outline, where a label sits best
+ */
+
+/**
+ * The places around a place, nearest first (its country among them).
  * @param {string} osm
  * @param {object} [opts]  as for boundaryOf
+ * @returns {Promise<PlaceSummary[]|null>}  null if the place has no boundary
  */
 export async function parentsOf(osm, opts = {}) {
-  const key = `${opts.base ?? BOUNDARIES}|${osm}`;
-  const read = parentsRead.get(opts.fetch ?? globalThis.fetch);
-  if (read?.has(key)) return read.get(key);
-  return (await boundaryOf(osm, opts))?.properties.parents ?? [];
+  return related(osm, "parents", opts);
 }
 
 /**
  * The places next to a place: of its admin level (or, for a part of a
- * place, its set), sharing a stretch of border. Their features, as
- * boundaryOf gives them; null if the place has no boundary.
+ * place, its set), sharing a stretch of border.
  * @param {string} osm
  * @param {object} [opts]  as for boundaryOf
- * @returns {Promise<object[]|null>}
+ * @returns {Promise<PlaceSummary[]|null>}  null if the place has no boundary
  */
 export async function neighboursOf(osm, opts = {}) {
   return related(osm, "neighbours", opts);
@@ -145,20 +161,20 @@ export async function neighboursOf(osm, opts = {}) {
 /**
  * The places inside a place whose nearest parent it is: a country's regions,
  * a county's towns, a city's districts, parks and universities, of mixed
- * kinds (filter by properties.kind). Their features, as boundaryOf gives
- * them; null if the place has no boundary.
+ * kinds (filter by kind).
  * @param {string} osm
  * @param {object} [opts]  as for boundaryOf
- * @returns {Promise<object[]|null>}
+ * @returns {Promise<PlaceSummary[]|null>}  null if the place has no boundary
  */
 export async function childrenOf(osm, opts = {}) {
   return related(osm, "children", opts);
 }
 
-// The features of the places a place's list names (neighbours, children).
+// One of a place's lists, from its feature: not read again if it has been.
 async function related(osm, list, opts) {
+  const key = `${opts.base ?? BOUNDARIES}|${osm}`;
+  const read = listsRead.get(opts.fetch ?? globalThis.fetch);
+  if (read?.has(key)) return read.get(key)[list];
   const f = await boundaryOf(osm, opts);
-  if (!f) return null;
-  const found = await Promise.all((f.properties[list] ?? []).map((id) => boundaryOf(id, opts)));
-  return found.filter(Boolean);
+  return f ? f.properties[list] ?? [] : null;
 }

@@ -9,7 +9,11 @@
 //                     osm ("r123", "w456": the place index's ids), name,
 //                     name_en, kind, admin_level, wikidata, population,
 //                     qrank, tags (every OSM tag, as a JSON object:
-//                     ISO3166-1 for a country, name:fr…), and JSON lists of ids: parents (the places
+//                     ISO3166-1 for a country, name:fr…), centre_lon and
+//                     centre_lat (the point furthest inside its outline),
+//                     label_lon and label_lat (OSM's label point, if any),
+//                     and JSON lists of places, each {osm, name, kind, bbox:
+//                     [w, s, e, n], centre: [lon, lat]}: parents (the places
 //                     around it, nearest first), children (the places whose
 //                     nearest parent it is) and neighbours (places of its
 //                     admin level it shares a stretch of border with); for
@@ -200,6 +204,28 @@ CREATE OR REPLACE TABLE bneighbours AS
 SELECT osm, to_json(list(DISTINCT other ORDER BY other))::VARCHAR AS neighbours
 FROM (SELECT osm, other FROM bnear UNION ALL SELECT other, osm FROM bnear) GROUP BY 1`);
 
+  // Each place's summary, for the lists of the places it's related to: its
+  // id, name, kind, bounding box ([west, south, east, north]) and centre
+  // ([lon, lat]: the centre of the biggest circle inside its outline, the
+  // point furthest from its edges, where its name sits best; to within
+  // about 0.5% of its size). A list's places can be listed, drawn as boxes
+  // and labelled from the one feature, without reading theirs.
+  step("boundaries: summaries…");
+  await run(`
+CREATE OR REPLACE TABLE bsumm AS
+SELECT osm, name, kind, round(ST_XMin(g), 5) AS w, round(ST_YMin(g), 5) AS s, round(ST_XMax(g), 5) AS e, round(ST_YMax(g), 5) AS n,
+  round(ST_X(c), 5) AS cx, round(ST_Y(c), 5) AS cy
+FROM (SELECT osm, name, kind, g, (ST_MaximumInscribedCircle(g, greatest(sqrt(area) / 200, 0.000001))).center AS c
+      FROM (SELECT osm, name, kind, g, area FROM bnd UNION ALL SELECT osm, name, kind, g, area FROM bsub))`);
+  for (const [table, col] of [["bparents", "parents"], ["bchildren", "children"], ["bneighbours", "neighbours"]]) {
+    await run(`
+CREATE OR REPLACE TABLE ${table}_s AS
+SELECT t.osm, to_json(list({osm: m.osm, name: m.name, kind: m.kind, bbox: [m.w, m.s, m.e, m.n], centre: [m.cx, m.cy]} ORDER BY t.i))::VARCHAR AS ${col}
+FROM (SELECT osm, unnest(ids) AS id, generate_subscripts(ids, 1) AS i FROM (SELECT osm, cast(${col} AS VARCHAR[]) AS ids FROM ${table})) t
+  JOIN bsumm m ON m.osm = t.id
+GROUP BY t.osm`);
+  }
+
   step("boundaries: simplifying and writing…");
   await run(`SET geometry_always_xy = true`); // lon, lat, as DuckDB keeps them
   const fgb = join(outDir, "boundaries.fgb");
@@ -214,10 +240,12 @@ FROM (SELECT osm, other FROM bnear UNION ALL SELECT other, osm FROM bnear) GROUP
 COPY (
   SELECT osm, name, name_en, kind, admin_level, wikidata, population, qrank, coalesce(tags, '{}') AS tags,
     coalesce(p.parents, '[]') AS parents, coalesce(c.children, '[]') AS children, coalesce(n.neighbours, '[]') AS neighbours,
-    coalesce(st.sets, '[]') AS sets, round(ST_X(lb.pt), 5) AS label_lon, round(ST_Y(lb.pt), 5) AS label_lat, s AS geom
+    coalesce(st.sets, '[]') AS sets, round(ST_X(lb.pt), 5) AS label_lon, round(ST_Y(lb.pt), 5) AS label_lat,
+    sm.cx AS centre_lon, sm.cy AS centre_lat, s AS geom
   FROM (SELECT * EXCLUDE (d), CASE WHEN ST_IsEmpty(d) THEN g WHEN NOT ST_IsValid(d) THEN ST_SimplifyPreserveTopology(g, ${TOLERANCE}) ELSE d END AS s
         FROM (SELECT *, ST_Simplify(g, ${TOLERANCE}) AS d FROM (SELECT * FROM bnd UNION ALL SELECT * EXCLUDE (sset) FROM bsub)))
-    LEFT JOIN bparents p USING (osm) LEFT JOIN bchildren c USING (osm) LEFT JOIN bneighbours n USING (osm) LEFT JOIN bsets st USING (osm) LEFT JOIN blabel lb USING (osm)
+    LEFT JOIN bparents_s p USING (osm) LEFT JOIN bchildren_s c USING (osm) LEFT JOIN bneighbours_s n USING (osm) LEFT JOIN bsets st USING (osm) LEFT JOIN blabel lb USING (osm)
+    LEFT JOIN (SELECT osm, cx, cy FROM bsumm) sm USING (osm)
   WHERE NOT ST_IsEmpty(s)
 ) TO '${fgb}' WITH (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', LAYER_CREATION_OPTIONS 'SPATIAL_INDEX=YES')`);
 
