@@ -148,7 +148,7 @@ async function show(id) {
     };
     return b;
   });
-  panel.replaceChildren(
+  panel.replaceChildren(...[
     el("h2", { textContent: p.name ?? p.osm }),
     el("p", { className: "note" },
       [p.kind, p.admin_level != null ? `admin level ${p.admin_level}` : null, p.population ? `population ${p.population.toLocaleString()}` : null].filter(Boolean).join(" · "), el("br"),
@@ -160,7 +160,7 @@ async function show(id) {
       el("ul", { className: "list" }, ...items(p.alternatives.map((a) => ({ osm: a.osm, name: a.osm, kind: [a.kind, a.admin_level != null ? `L${a.admin_level}` : ""].filter(Boolean).join(" ") }))))) : null,
     el("div", { className: "tabs", role: "tablist" }, ...buttons),
     body,
-  );
+  ].filter(Boolean)); // no alternatives: nothing for them
   // The tab last chosen, or the first with places in it.
   const keys = Object.keys(lists);
   const open = lists[tab][1]?.length ? tab : keys.find((k) => lists[k][1]?.length);
