@@ -40,6 +40,28 @@ const fakeFetch = async (url, init) => {
 const search = (q, opts = {}) => searchPlaces(q, { fetch: fakeFetch, index: `fake${Math.random()}.json`, ...opts });
 const ids = async (q, opts) => (await search(q, opts)).map((p) => p.osm);
 
+test("an index file gone (a new build out, an old pointer): the pointer is read again, once", async () => {
+  let pointers = 0;
+  const fetch = async (url, init) => {
+    if (url.endsWith(".json")) return new Response(JSON.stringify({ url: pointers++ ? "fake.bin" : "gone.bin" }));
+    if (url === "gone.bin") return new Response("", { status: 404 });
+    return fakeFetch(url, init);
+  };
+  const opts = { fetch, index: `fake${Math.random()}.json` };
+  assert.deepEqual((await searchPlaces("wat", opts)).map((p) => p.osm), ["r2", "r1", "r3"]);
+  assert.equal(pointers, 2);
+  // And not again: it's the open index now.
+  await searchPlaces("wal", opts);
+  assert.equal(pointers, 2);
+});
+
+test("an index that stays unreadable: an error, after reading the pointer again once", async () => {
+  let pointers = 0;
+  const fetch = async (url) => (url.endsWith(".json") ? (pointers++, new Response(JSON.stringify({ url: "gone.bin" }))) : new Response("", { status: 404 }));
+  await assert.rejects(searchPlaces("wat", { fetch, index: `fake${Math.random()}.json` }));
+  assert.equal(pointers, 2);
+});
+
 test("prefix search, ranked by QRank", async () => {
   assert.deepEqual(await ids("wat"), ["r2", "r1", "r3"]);
   assert.deepEqual(await ids("wal"), ["r4"]);
