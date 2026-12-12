@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { build } from "../src/prefixshards/build.js";
 import { PLACE_FORMAT, PLACES, placeKey, placeScore } from "../src/places.js";
 import { searchPlaces } from "../src/search.js";
+import { shortNameLines } from "../tools/place-names.mjs";
 import { liveIndexFetch } from "./live-index.mjs";
 
 // An index line (src/places.js): its box as w,s,width,height.
@@ -27,7 +28,11 @@ const FAKE = [
   // Listed under its English name, and its local name showing the English one.
   line("r30", "Munich", 8, "Bavaria, Germany", [11.36, 48.06, 11.72, 48.25], 60, 60) + "\tQ1726",
   line("r30", "München", 8, "Bavaria, Germany", [11.36, 48.06, 11.72, 48.25], 60, 60) + "\tQ1726\tMunich",
+  // A national park, with no English name, and a district by the name it's known by.
+  line("r40", "Parc national des Cévennes (cœur)", 14, "Saint-Martin-de-Lansuscle, Occitania, France", [3.22, 43.98, 3.95, 44.52], 45, 49) + "\tQ1368807",
+  line("r41", "Cévennes", 16, "Les Ulis, Ile-de-France, France", [2.17, 48.68, 2.17, 48.68], 0, 0),
 ];
+FAKE.push(...shortNameLines(FAKE));
 const FAKE_INDEX = build(FAKE, { meta: { format: PLACE_FORMAT }, keyOf: placeKey, scoreOf: placeScore });
 let fetched = [];
 // Serves the pointer at any *.json URL and the index file by range.
@@ -122,6 +127,13 @@ test("a place found by another of its names has its own name, and the one matche
   const [q] = await search("munich");
   assert.deepEqual([q.osm, q.name, q.matched], ["r30", "Munich", undefined]);
   assert.equal((await search("mun")).filter((x) => x.osm === "r30").length, 1);
+});
+
+test("a park is found by its name without its designation, and shown by its full name", async () => {
+  const [p, q] = await search("cevennes");
+  assert.deepEqual([p.osm, p.name, p.matched, p.wikidata], ["r40", "Parc national des Cévennes (cœur)", "Cévennes (cœur)", "Q1368807"]);
+  assert.equal(q.osm, "r41");
+  assert.deepEqual(await ids("parc national des cev"), ["r40"]);
 });
 
 test("adjust adds to a place's score, and knows which places are named in full", async () => {

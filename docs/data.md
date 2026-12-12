@@ -39,6 +39,7 @@ Some places get extra lines under other names:
 - **Local names:** a place whose `name` differs from its `name:en` is also listed under `name`, with `display` set to the English name. "munchen" finds München, shown as "Munich (München)". Only English and local names are indexed.
 - **Destinations** (ski areas, universities, parks, protected areas): under their `alt_name`, `short_name` and `official_name`.
 - **Short names:** places known by a shorter name ("Municipality of Jasper" as "Jasper").
+- **Park names:** parks and protected areas whose name starts with a designation, such as "Parc national des Cévennes" or "Riserva naturale …", are also listed under the rest of the name ("Cévennes"). They are shown by their full name.
 
 ### Ids
 
