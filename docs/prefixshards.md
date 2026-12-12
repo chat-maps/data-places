@@ -20,12 +20,13 @@ every search is at most one request:
   the caller can rank it however it likes (by distance, say), and every
   longer query is answered from it with no request.
 
-Rows whose key the query runs past ("jasper alberta" finds "Jasper") are
-usually in the shard the query reads. Those that aren't sit next to the table
-of contents and arrive with it: rows whose key starts the next shard's first
-key (shards are cut where there are fewest of those), and rows whose key is a
-summarized prefix (a summary holds only longer keys). In the place index
-that's 612 rows, 18 KB.
+Rows whose key the query runs past ("jasper alberta" finds "Jasper") come
+with whatever the query reads. Most are in its shard already; a shard also
+starts with copies of the rows from earlier shards whose key starts its
+first key (shards are cut where there are fewest of those), and a summary
+with copies of the rows whose key its prefix starts with, the prefix itself
+included. So every lookup is its own read, filtered: nothing is kept from
+opening but the table of contents.
 
 Each shard and summary stores its rows by column (all the keys, then all the
 scores, then each tab-separated column of the data), which compresses better
@@ -43,7 +44,9 @@ request (S3, R2). For Chat Maps' place index, 1.17 million rows:
 leaves out scores worked out from the data, with `scoreOf`.) It has 539
 shards, 63 summaries (a chain of prefixes with the same best rows, like
 "munic", "munici", "municip", shares one) and 24 KB of contents and exact
-rows. The largest read is 244 KB. For smaller reads, at the cost of more requests,
+rows. The largest read is 244 KB. Format 3 swaps the exact rows for copies
+in the blobs (above): built from the same rows, 1,335 copies, 19 KB more in
+all, 5 KB of contents, and the same requests. For smaller reads, at the cost of more requests,
 build with smaller `shardBytes` and `summaryBytes`.
 
 ## Install
@@ -97,10 +100,10 @@ a row's key can be worked out from its data, `keyOf` is a function that does
 it, so the file needn't store it; `scoreOf` likewise for its score (a row
 whose score it gets wrong stores its own). Pass the same functions to
 `open`. Options to `open`: `fetch`, `keyOf`, `scoreOf`, and `initialBytes`
-(98304), the first read, which should cover the contents and exact rows (if
-it doesn't, opening takes a second request).
+(98304), the first read, which should cover the contents (if it doesn't,
+opening takes a second request).
 
-The reader reads only files of its own format (2); rebuild older files.
+The reader reads only files of its own format (3); rebuild older files.
 
 Give each build its own URL: shards from two builds don't fit together.
 
