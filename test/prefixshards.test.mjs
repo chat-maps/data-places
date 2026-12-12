@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "../src/prefixshards/build.js";
 import { open, normalize } from "../src/prefixshards/index.js";
-import { toColumns, fromColumns } from "../src/prefixshards/format.js";
+import { toColumns, fromColumns, shardRange } from "../src/prefixshards/format.js";
 
 // A server for bytes that honours Range (or not), logging each request.
 function server(bytes, { ranges = true } = {}) {
@@ -68,18 +68,18 @@ test("a query that runs past a key still finds it", async () => {
 
 test("a big prefix reads its summary: the best rows, and those equal to it", async () => {
   const list = [["a", 0]];
-  for (let i = 0; i < 2000; i++) list.push([`a${i}`, i]);
+  for (let i = 0; i < 2000; i++) list.push([`ab${i}`, i]);
   const file = build(rows(list), { shardBytes: 512, summaryBytes: 2048, k: 5 });
   const { fetch, log } = server(file);
   const index = await open("x", { fetch, initialBytes: 16 });
   const before = log.length;
   const { records, complete } = await index.lookup("a");
   assert.equal(complete, false);
-  assert.deepEqual(records.map((r) => r.key), ["a1999", "a1998", "a1997", "a1996", "a1995", "a"]);
-  assert.equal(log.length - before, 1); // the summary; the row "a" itself came with the contents
-  // The same best rows under "a" and "a1": one summary, not two.
-  assert.ok(index.summary.has("a1"));
-  assert.equal(index.summary.get("a").offset, index.summary.get("a1").offset);
+  assert.deepEqual(records.map((r) => r.key), ["ab1999", "ab1998", "ab1997", "ab1996", "ab1995", "a"]);
+  assert.equal(log.length - before, 1); // the summary, which holds the row "a" itself
+  // The same rows under "a" and "ab": one summary, not two.
+  assert.ok(index.summary.has("ab"));
+  assert.equal(index.summary.get("a").offset, index.summary.get("ab").offset);
 });
 
 test("matches a brute-force search", async () => {
@@ -162,12 +162,12 @@ test("rows are stored by column, and come back as they went in", () => {
 test("refuses a file of another format", async () => {
   const file = build(rows([["Paris", 9]]));
   new DataView(file.buffer).setUint32(4, 1, true);
-  await assert.rejects(open("x", server(file)), /is format 1; this reader reads 2/);
+  await assert.rejects(open("x", server(file)), /is format 1; this reader reads 3/);
 });
 
-test("by default, opening is one request, and the rows equal to a split prefix come with it", async () => {
+test("by default, opening is one request, and a lookup at most one more", async () => {
   // Small blobs, for summaries and split prefixes from a few rows; the
-  // exact rows and the first read as by default.
+  // first read as by default.
   const rand = random(11);
   const list = [];
   for (let i = 0; i < 60000; i++) {
@@ -179,7 +179,7 @@ test("by default, opening is one request, and the rows equal to a split prefix c
   const { fetch, log } = server(file);
   const index = await open("x", { fetch });
   assert.equal(log.length, 1);
-  assert.ok(index.summary.size > 0 && index.exactRows.length > 0, `${index.summary.size} summaries, ${index.exactRows.length} exact`);
+  assert.ok(index.summary.size > 0 && index.info.copies > 0, `${index.summary.size} summaries, ${index.info.copies} copies`);
   // One at a summary, and one that runs past split prefixes: a request at
   // most (none where the first read already holds the blob).
   for (const q of ["a", "abcdefghab", "hgfedcbahg"]) {
@@ -200,8 +200,33 @@ test("shards are cut before rows whose keys start the next shard's, where they c
   for (let i = 0; i < 3000; i++) list.push([`pb ${pad(i)}`, i % 89]);
   for (let shardBytes of [600, 700, 800, 900, 1000, 1100, 1200]) {
     const index = await open("x", server(build(rows(list), { shardBytes, summaryBytes: 1e9 })));
-    assert.equal(index.exactRows.length, 0, `shardBytes ${shardBytes}`);
+    assert.equal(index.info.copies, 0, `shardBytes ${shardBytes}`);
     const found = (await index.lookup("park 0003")).records.map((r) => r.text);
     assert.equal(found.length, 13);
   }
+});
+
+test("a lookup finds the rows it runs past from its blob alone, and a dump has each row once", async () => {
+  // "ag" and "agn" end one shard, "agnes …" fill the next: "agnesx" reads
+  // only the second, whose copies hold them. "a" is summarized: its summary
+  // holds "a" itself as a copy.
+  const pad = (i) => String(i).padStart(4, "0");
+  const list = [["a", 7], ["ag", 5], ["agn", 3]];
+  for (let i = 0; i < 2000; i++) list.push([`agnes ${pad(i)}`, i % 50]);
+  for (let i = 0; i < 2000; i++) list.push([`b ${pad(i)}`, i % 50]);
+  const file = build(rows(list), { shardBytes: 1024, summaryBytes: 4096, k: 5 });
+  const { fetch, log } = server(file);
+  const index = await open("x", { fetch });
+  const [a, b] = shardRange(index.firsts, "agnesx");
+  assert.ok(a === b && a > 0, `shards ${a}..${b}`);
+  const before = log.length;
+  const found = (await index.lookup("agnesx")).records.map((r) => r.key);
+  assert.deepEqual(found, ["a", "ag", "agn"]);
+  assert.ok(log.length - before <= 1);
+  assert.ok(index.summary.has("a"));
+  const atA = await index.lookup("a");
+  assert.equal(atA.complete, false);
+  assert.ok(atA.records.some((r) => r.key === "a"));
+  const all = await index.rows(index.shards);
+  assert.equal(all.length, list.length);
 });

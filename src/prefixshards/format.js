@@ -1,12 +1,10 @@
 // The file, in order:
 //
-//   header (20 bytes)  "PSHD", format version, meta length, contents length,
-//                      exact rows' length (each a little-endian u32)
+//   header (16 bytes)  "PSHD", format version, meta length, contents length
+//                      (each a little-endian u32)
 //   meta               JSON: normalization, counts, k, summaryBytes, the
 //                      caller's meta
 //   contents           raw DEFLATE of the table of contents (below)
-//   exact rows         a blob (below): the rows a query runs past that its
-//                      own read wouldn't hold, by shard
 //   summaries          blobs
 //   shards             blobs
 //
@@ -16,21 +14,25 @@
 // than summaryBytes, it reads its prefix's summary instead: the best k rows
 // whose key starts with the prefix and is longer.
 //
-// Exact rows: those whose key starts the next shard's first key (a query
-// that runs past the key reads from a later shard; the build cuts shards
-// where there are fewest of these), and those whose key is a summarized
-// prefix.
+// Every blob holds all a query routed to it needs, so a lookup is its blob
+// or blobs, filtered. A query also finds the rows whose key it starts with
+// ("jasperalberta" finds "jasper"), which sort before it, maybe in an
+// earlier shard. So a shard starts with copies of the rows from earlier
+// shards whose key starts its first key (the build cuts shards where there
+// are fewest), and a summary with copies of the rows whose key its prefix
+// starts with, itself included. A lookup over shards a..b uses shard a's
+// copies; the others' are among those it reads.
 //
 // Table of contents, in unsigned LEB128 numbers and length-prefixed UTF-8,
 // a column at a time:
 //
 //   the number of summary blobs, then each one's length
-//   the number of shards, then their first keys (key column, below), each
-//   one's length, and how many of the exact rows are from it
+//   the number of shards, then their first keys (key column, below), then
+//   each one's length
 //   the number of summarized prefixes, then the prefixes (key column), each
 //   one's summary blob (an index into the summary blobs; a chain of
-//   prefixes with the same best rows shares one), and how many longer keys
-//   it summarizes
+//   prefixes with the same rows shares one), and how many longer keys it
+//   summarizes
 //
 // A key column is each key's length shared with the key before it (in
 // UTF-16 units), then the rest of each. Offsets are not stored: each blob
@@ -44,12 +46,13 @@
 // score where its scoreOf(data) does. Keys are letters and digits, never
 // empty.
 //
-// A blob stores its rows by column, which compresses better than a line per
-// row (each column's values are alike; format 1 had a line per row): a
-// row's fields are its tab-separated parts (key, score, then data's own
-// columns), and the blob is lines of text:
+// A blob is raw DEFLATE of lines of text: how many of its rows are copies
+// (they come first), then its rows by column, which compresses better than
+// a line per row (each column's values are alike). A row's fields are its
+// tab-separated parts (key, score, then data's own columns):
 //
-//   the number of rows
+//   the number of copies
+//   the number of rows, copies included
 //   each row's number of fields, a line each
 //   field 1 of every row, a line each; then field 2 of every row; …: for
 //   field i, only the rows with at least i fields, in row order.
@@ -57,8 +60,8 @@
 // (A row with fewer fields leaves no line in the columns it hasn't.)
 export const MAGIC = [0x50, 0x53, 0x48, 0x44]; // "PSHD"
 /** The format the builder writes and the reader reads. */
-export const VERSION = 2;
-export const HEADER_BYTES = 20;
+export const VERSION = 3;
+export const HEADER_BYTES = 16;
 
 export class Writer {
   constructor() { this.buf = new Uint8Array(1024); this.n = 0; }
@@ -102,6 +105,20 @@ export function toColumns(lines) {
   const widest = Math.max(0, ...rows.map((r) => r.length));
   for (let i = 0; i < widest; i++) for (const r of rows) if (i < r.length) out.push(r[i]);
   return out.join("\n");
+}
+
+/** A blob's text: its copies, then its own rows (lines "key\tscore\tdata"). */
+export function toBlobText(copies, rows) {
+  return `${copies.length}\n${toColumns([...copies, ...rows])}`;
+}
+
+/** A blob's text back to { copies, rows }, each a list of lines. */
+export function fromBlobText(text) {
+  const nl = text.indexOf("\n");
+  const c = Number(text.slice(0, nl));
+  const lines = fromColumns(text.slice(nl + 1));
+  if (!(c >= 0 && c <= lines.length)) throw new Error("prefixshards: corrupt file");
+  return { copies: lines.slice(0, c), rows: lines.slice(c) };
 }
 
 /** A blob's text back to its rows' lines. */

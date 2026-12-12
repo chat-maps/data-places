@@ -1,6 +1,6 @@
 import { deflateRawSync } from "node:zlib";
 import { normalize, NORMALIZATION } from "./normalize.js";
-import { MAGIC, VERSION, HEADER_BYTES, Writer, shared, toColumns, shardRange } from "./format.js";
+import { MAGIC, VERSION, HEADER_BYTES, Writer, shared, toBlobText, shardRange } from "./format.js";
 
 const utf8 = new TextEncoder();
 const text = new TextDecoder("utf-8", { fatal: true });
@@ -55,16 +55,15 @@ export function build(rows, { meta = {}, shardBytes = 65536, summaryBytes = 2621
 
   // Shards: runs of rows in key order, each nearly as big as fits, cut where
   // the fewest rows before the cut have keys that start the key after it
-  // (those come with the contents: see exact rows, below).
+  // (each shard starts with copies of those: see format.js).
   const shards = []; // {lo, hi, first (key), blob}
+  let copies = 0;
   for (let lo = 0; lo < recs.length; ) {
-    let { hi, blob } = fill(recs, lo, shardBytes);
-    const cut = bestCut(recs, lo, hi);
-    if (cut < hi) {
-      hi = cut;
-      blob = encode(recs.slice(lo, hi));
-    }
-    shards.push({ lo, hi, first: recs[lo].key, blob });
+    let { hi } = fill(recs, lo, shardBytes);
+    hi = bestCut(recs, lo, hi);
+    const before = copiesOf(recs, recs[lo].key, 0, lo);
+    copies += before.length;
+    shards.push({ lo, hi, first: recs[lo].key, blob: encode(recs.slice(lo, hi), before) });
     lo = hi;
   }
   const firsts = shards.map((s) => s.first);
@@ -83,17 +82,19 @@ export function build(rows, { meta = {}, shardBytes = 65536, summaryBytes = 2621
     for (let s = a; s <= b; s++) bytes += lengths[s];
     // (One shard is read whole, whatever its size: a row too big for a shard.)
     if (bytes <= summaryBytes || a === b) continue;
-    // The rows under it, longer than it (rows equal to it come with the contents).
+    // The rows under it, longer than it; and as copies, those it runs past.
     const lo = lowerBound(recs, prefix);
     let mid = lo;
     while (mid < recs.length && recs[mid].key === prefix) mid++;
     let hi = mid;
     while (hi < recs.length && recs[hi].key.startsWith(prefix)) hi++;
     const best = recs.slice(mid, hi).sort(byRank).slice(0, k);
-    const id = best.map((r) => r.i).join(",");
+    const before = copiesOf(recs, prefix, 0, mid);
+    const id = `${before.map((r) => r.i).join(",")}|${best.map((r) => r.i).join(",")}`;
     if (!seen.has(id)) {
       seen.set(id, summaries.length);
-      summaries.push(encode(best));
+      copies += before.length;
+      summaries.push(encode(best, before));
     }
     summaryEntries.push({ prefix, blob: seen.get(id), rows: hi - mid });
     // Its children: the next character of each key under it.
@@ -104,31 +105,10 @@ export function build(rows, { meta = {}, shardBytes = 65536, summaryBytes = 2621
     }
   }
   summaryEntries.sort((a, b) => (a.prefix < b.prefix ? -1 : 1));
-  const summarized = new Set(summaryEntries.map((e) => e.prefix));
-
-  // Exact rows, which come with the contents: the rows a query runs past
-  // ("jasper alberta" finds "jasper") that its own read wouldn't hold. Those
-  // whose key starts the next shard's first key (a query under that key reads
-  // from the next shard on), and those whose key is summarized (a summary
-  // holds only longer keys). Listed by shard, in order.
-  const exact = [];
-  const exactCounts = shards.map((s, n) => {
-    const next = shards[n + 1]?.first;
-    let count = 0;
-    for (let j = s.lo; j < s.hi; j++) {
-      const key = recs[j].key;
-      if ((next !== undefined && next.startsWith(key)) || summarized.has(key)) {
-        exact.push(recs[j]);
-        count++;
-      }
-    }
-    return count;
-  });
-  const exactBlob = exact.length ? encode(exact) : new Uint8Array(0);
 
   // The contents, by column: summaries' blob lengths; the shards' first keys
   // (each as the length it shares with the one before, then the rest),
-  // lengths and exact-row counts; the summarized prefixes (likewise), their
+  // and lengths; the summarized prefixes (likewise), their
   // blobs and row counts.
   const toc = new Writer();
   toc.uint(summaries.length);
@@ -146,18 +126,17 @@ export function build(rows, { meta = {}, shardBytes = 65536, summaryBytes = 2621
   toc.uint(shards.length);
   keyColumns(firsts);
   for (const n of lengths) toc.uint(n);
-  for (const n of exactCounts) toc.uint(n);
   toc.uint(summaryEntries.length);
   keyColumns(summaryEntries.map((e) => e.prefix));
   for (const e of summaryEntries) toc.uint(e.blob);
   for (const e of summaryEntries) toc.uint(e.rows);
   const contents = deflateRawSync(toc.done(), { level: 9 });
   const metaBytes = utf8.encode(JSON.stringify({
-    normalization: NORMALIZATION, records: recs.length, dropped, shards: shards.length, summaries: summaries.length, exact: exact.length,
+    normalization: NORMALIZATION, records: recs.length, dropped, shards: shards.length, summaries: summaries.length, copies,
     k, summaryBytes, keyOf: Boolean(keyOf), scoreOf: Boolean(scoreOf), meta,
   }));
 
-  let size = HEADER_BYTES + metaBytes.length + contents.length + exactBlob.length;
+  let size = HEADER_BYTES + metaBytes.length + contents.length;
   for (const s of summaries) size += s.length;
   for (const s of shards) size += s.blob.length;
   const out = new Uint8Array(size);
@@ -166,9 +145,8 @@ export function build(rows, { meta = {}, shardBytes = 65536, summaryBytes = 2621
   view.setUint32(4, VERSION, true);
   view.setUint32(8, metaBytes.length, true);
   view.setUint32(12, contents.length, true);
-  view.setUint32(16, exactBlob.length, true);
   let at = HEADER_BYTES;
-  for (const part of [metaBytes, contents, exactBlob, ...summaries, ...shards.map((s) => s.blob)]) {
+  for (const part of [metaBytes, contents, ...summaries, ...shards.map((s) => s.blob)]) {
     out.set(part, at);
     at += part.length;
   }
@@ -194,13 +172,7 @@ function bestCut(recs, lo, hi) {
   let bestCost = Infinity;
   for (let c = hi; c > lo && c >= hi - Math.floor((hi - lo) / 4); c--) {
     const next = recs[c].key;
-    let cost = 0;
-    // Each key before the cut that starts next: next's prefixes, by code point.
-    for (let end = 0; end < next.length; ) {
-      end += next.codePointAt(end) > 0xffff ? 2 : 1;
-      const p = next.slice(0, end);
-      for (let j = lowerBound(recs, p, lo, c); j < c && recs[j].key === p; j++) cost++;
-    }
+    const cost = copiesOf(recs, next, lo, c).length;
     if (cost < bestCost) {
       best = c;
       bestCost = cost;
@@ -238,7 +210,19 @@ function fill(recs, lo, max) {
   return best;
 }
 
-// Rows in the order given, by column (see format.js).
-function encode(list) {
-  return deflateRawSync(utf8.encode(toColumns(list.map((r) => r.line))), { level: 9 });
+// A blob: copies, then rows, each in the order given (see format.js).
+function encode(list, copies = []) {
+  return deflateRawSync(utf8.encode(toBlobText(copies.map((r) => r.line), list.map((r) => r.line))), { level: 9 });
+}
+
+// The rows lo..hi-1 whose key starts key (or is it), in key order: a key's
+// prefixes, by code point.
+function copiesOf(recs, key, lo, hi) {
+  const out = [];
+  for (let end = 0; end < key.length; ) {
+    end += key.codePointAt(end) > 0xffff ? 2 : 1;
+    const p = key.slice(0, end);
+    for (let j = lowerBound(recs, p, lo, hi); j < hi && recs[j].key === p; j++) out.push(recs[j]);
+  }
+  return out;
 }
