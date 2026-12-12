@@ -6,15 +6,9 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    "./places": "./src/places.js",
-    "./search": "./src/search.js",
-    "./boundaries": "./src/boundaries.js",
-    "./fgb": "./src/fgb.js",
-    "./prefixshards": "./src/prefixshards/index.js",
-    "./prefixshards/build": "./src/prefixshards/build.js",
-    "./boundary-index": "./tools/boundaries.mjs"
+    ".": "./src/index.js"
   },
-  "files": ["src", "tools/boundaries.mjs"],
+  "files": ["src"],
   "scripts": {
     "build": "node tools/build-places-osm.mjs",
     "test": "node --test test/*.test.mjs"
