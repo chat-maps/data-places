@@ -20,22 +20,25 @@ async function counted(url, init) {
   return res;
 }
 
-// One call to the library: shown as code, with what it cost.
+// One call to the library, logged at the bottom with what it cost: newest first.
 async function call(code, run) {
   const [r0, b0] = [requests, bytes];
   const t0 = performance.now();
   const out = await run();
   const ms = Math.round(performance.now() - t0);
-  $("calls").hidden = false;
-  $("code").textContent = code;
   const n = requests - r0;
-  $("stats").textContent = `${n} request${n === 1 ? "" : "s"}, ${((bytes - b0) / 1024).toFixed(1)} KB, ${ms} ms` +
-    (n === 0 ? " (everything it needed was already read)" : "") + `. This page so far: ${requests} requests, ${(bytes / 1024).toFixed(0)} KB.`;
+  const kb = (bytes - b0) / 1024;
+  $("calls").prepend(el("tr", {},
+    el("td", { textContent: code }),
+    el("td", { textContent: n ? String(n) : "0 (already read)" }),
+    el("td", { textContent: `${kb.toFixed(1)} KB` }),
+    el("td", { textContent: `${ms} ms` })));
+  while ($("calls").rows.length > 50) $("calls").lastChild.remove();
   return out;
 }
 
-// The map: OpenFreeMap's vector tiles, through MapLibre.
-const map = new maplibregl.Map({ container: "map", style: "https://tiles.openfreemap.org/styles/liberty", center: [0, 30], zoom: 1.5 });
+// The map: OpenFreeMap's vector tiles, in its muted style, through MapLibre.
+const map = new maplibregl.Map({ container: "map", style: "https://tiles.openfreemap.org/styles/positron", center: [0, 30], zoom: 1.5 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
 const empty = { type: "FeatureCollection", features: [] };
 const loaded = new Promise((resolve) => map.on("load", () => {
@@ -60,10 +63,30 @@ function bounds(geometry) {
 }
 const label = new maplibregl.Marker({ element: el("div", { className: "label" }), anchor: "left", offset: [6, 0] });
 
-// Search as you type: near the map's centre.
-let typed = 0;
-$("q").addEventListener("input", async () => {
-  const query = $("q").value, mine = ++typed;
+// One box for both: a name searches as you type (near the map's centre); an
+// id ("Q31487", "r2062153") is looked up on Enter.
+const ID = /^([Qq]|[rwn])\d+$/;
+let typed = 0, timer;
+$("q").addEventListener("input", () => {
+  clearTimeout(timer);
+  timer = setTimeout(search, 120);
+});
+$("q").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const q = $("q").value.trim();
+  if (ID.test(q)) go(q);
+  else $("results").querySelector("li[data-osm]")?.click();
+});
+
+async function search() {
+  const query = $("q").value.trim(), mine = ++typed;
+  if (ID.test(query)) {
+    const li = el("li", { textContent: `Look up ${query} ↵` });
+    li.dataset.osm = query;
+    li.onclick = () => go(query);
+    $("results").replaceChildren(li);
+    return;
+  }
   const c = map.getCenter().wrap();
   const near = [Number(c.lng.toFixed(2)), Number(c.lat.toFixed(2))];
   try {
@@ -73,6 +96,7 @@ $("q").addEventListener("input", async () => {
       const li = el("li", {},
         el("strong", { textContent: p.name }), " ", el("span", { className: "kind", textContent: p.kind }),
         p.matched ? ` (${p.matched})` : null, el("br"), el("span", { className: "context", textContent: p.context }));
+      li.dataset.osm = p.osm;
       li.onclick = () => go(p.osm);
       li.onmouseenter = () => hover.show(p.bbox);
       li.onmouseleave = () => hover.clear();
@@ -81,27 +105,19 @@ $("q").addEventListener("input", async () => {
   } catch (err) {
     $("results").replaceChildren(el("li", { className: "error", textContent: err.message }));
   }
-});
-
-$("by-id").addEventListener("submit", (e) => {
-  e.preventDefault();
-  go($("id").value.trim());
-});
+}
 
 // A place shown is in the address, so it can be linked to.
-const go = (id) => (location.hash = id);
-addEventListener("hashchange", () => show(decodeURIComponent(location.hash.slice(1))));
-if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1)));
+const go = (id) => (location.hash === `#${id}` ? show(id) : (location.hash = id));
 
 const osmLink = (osm) => `https://www.openstreetmap.org/${{ r: "relation", w: "way", n: "node" }[osm[0]]}/${osm.slice(1)}`;
+let tab = "parents"; // the related list shown, kept from place to place
 
 async function show(id) {
   if (!id) return;
-  $("id").value = id;
   hover.clear();
   const panel = $("place");
-  panel.hidden = false;
-  panel.replaceChildren(el("p", { className: "note", textContent: `Looking up ${id}…` }));
+  panel.replaceChildren(el("p", { className: "hint", textContent: `Looking up ${id}…` }));
   let f;
   try {
     f = await call(`await boundaryOf(${JSON.stringify(id)})`, () => boundaryOf(id, { fetch: counted }));
@@ -110,7 +126,7 @@ async function show(id) {
     return;
   }
   if (!f) {
-    panel.replaceChildren(el("p", { className: "note", textContent: `${id}: no outline. ${/^n/.test(id) ? "OSM has this place only as a point." : "Nothing by that id in the boundary file."}` }));
+    panel.replaceChildren(el("p", { className: "hint", textContent: `${id}: no outline. ${/^n/.test(id) ? "OSM has this place only as a point." : "Nothing by that id in the boundary file."}` }));
     return;
   }
   const p = f.properties;
@@ -121,33 +137,46 @@ async function show(id) {
   map.fitBounds(bounds(f.geometry), { padding: 30, duration: 800 });
 
   const download = el("a", { textContent: "GeoJSON", download: `${p.osm}.geojson`, href: URL.createObjectURL(new Blob([JSON.stringify(f)], { type: "application/geo+json" })) });
+  const lists = { parents: ["Inside", p.parents], neighbours: ["Next to", p.neighbours], children: ["Contains", p.children] };
+  const body = el("ul", { className: "list" });
+  const buttons = Object.entries(lists).map(([key, [title, places]]) => {
+    const b = el("button", { textContent: `${title} ${places?.length ?? 0}`, disabled: !places?.length });
+    b.onclick = () => {
+      tab = key;
+      for (const x of buttons) x.setAttribute("aria-selected", x === b);
+      body.replaceChildren(...items(places));
+    };
+    return b;
+  });
   panel.replaceChildren(
     el("h2", { textContent: p.name ?? p.osm }),
     el("p", { className: "note" },
       [p.kind, p.admin_level != null ? `admin level ${p.admin_level}` : null, p.population ? `population ${p.population.toLocaleString()}` : null].filter(Boolean).join(" · "), el("br"),
       el("a", { href: osmLink(p.osm), textContent: p.osm }),
       p.wikidata ? " · " : null, p.wikidata ? el("a", { href: `https://www.wikidata.org/wiki/${p.wikidata}`, textContent: p.wikidata }) : null,
-      " · ", download, ` · ${f.geometry.type}`),
-    p.alternatives?.length ? list(`OSM also draws ${p.wikidata} as`, p.alternatives.map((a) => ({ osm: a.osm, name: a.osm, kind: [a.kind, a.admin_level != null ? `L${a.admin_level}` : ""].filter(Boolean).join(" ") })),
-      `boundaryOf("${p.wikidata}", { pick: (cands) => cands.find((c) => c.kind === "${p.alternatives[0].kind}") })`) : null,
-    list("Inside", p.parents, `await parentsOf("${p.osm}")`),
-    list("Next to", p.neighbours, `await neighboursOf("${p.osm}")`),
-    list("Contains", p.children, `await childrenOf("${p.osm}")`),
+      " · ", download),
+    p.alternatives?.length ? el("div", { className: "alternatives" },
+      el("h3", { textContent: `OSM also draws ${p.wikidata} as` }),
+      el("ul", { className: "list" }, ...items(p.alternatives.map((a) => ({ osm: a.osm, name: a.osm, kind: [a.kind, a.admin_level != null ? `L${a.admin_level}` : ""].filter(Boolean).join(" ") }))))) : null,
+    el("div", { className: "tabs", role: "tablist" }, ...buttons),
+    body,
   );
+  // The tab last chosen, or the first with places in it.
+  const keys = Object.keys(lists);
+  const open = lists[tab][1]?.length ? tab : keys.find((k) => lists[k][1]?.length);
+  if (open) { const was = tab; buttons[keys.indexOf(open)].click(); tab = was; }
 }
 
-// A list of related places: hover to see the box, click to go there.
-function list(title, places, code) {
-  if (!places?.length) return null;
-  return el("div", {},
-    el("h2", { textContent: `${title} (${places.length})`, title: code }),
-    el("ul", { className: "list" }, ...places.map((s) => {
-      const li = el("li", {}, s.name ?? s.osm, " ", el("span", { className: "kind", textContent: s.kind }));
-      li.onclick = () => go(s.osm);
-      if (s.bbox) {
-        li.onmouseenter = () => hover.show(s.bbox);
-        li.onmouseleave = () => hover.clear();
-      }
-      return li;
-    })));
-}
+// Related places: hover to see the box, click to go there.
+const items = (places = []) => places.map((s) => {
+  const li = el("li", {}, s.name ?? s.osm, " ", el("span", { className: "kind", textContent: s.kind }));
+  li.onclick = () => go(s.osm);
+  if (s.bbox) {
+    li.onmouseenter = () => hover.show(s.bbox);
+    li.onmouseleave = () => hover.clear();
+  }
+  return li;
+});
+
+addEventListener("hashchange", () => show(decodeURIComponent(location.hash.slice(1))));
+if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1)));
