@@ -1,7 +1,7 @@
 {
   "name": "@cldellow/places",
   "version": "0.1.0",
-  "description": "Chat Maps' place index and boundary file, built from OpenStreetMap; and the readers for their formats",
+  "description": "Query places in OpenStreetMap by name, OSM id or Wikidata id; export their properties, including boundary outlines.",
   "keywords": [
     "openstreetmap",
     "osm",
