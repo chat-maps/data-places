@@ -3,7 +3,9 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { boundaryIndex } from "../tools/boundaries.mjs";
 import { build } from "../src/prefixshards/build.js";
@@ -27,11 +29,15 @@ const places = build([line("r1", "Square", 8, "Région à accents", [0, 0, 1, 1]
 });
 
 let server, base;
+// What the server serves, by name (a test may change it: a new build out), and what it was asked for.
+const served = () => ({ "boundaries.json": JSON.stringify(pointer), [pointer.fgb]: readFileSync(FIXTURE), [pointer.idx]: idx, "places.bin": places, "latest.json": JSON.stringify({ url: `${base}places.bin` }) });
+let files;
+const asked = [];
 before(async () => {
   server = createServer((req, res) => {
     const name = req.url.split("/").pop();
-    const files = { "boundaries.json": JSON.stringify(pointer), [pointer.fgb]: readFileSync(FIXTURE), [pointer.idx]: idx, "places.bin": places, "latest.json": JSON.stringify({ url: `${base}places.bin` }) };
-    const body = files[name];
+    asked.push(name);
+    const body = (files ??= served())[name];
     if (!body) return res.writeHead(404).end();
     const bytes = Buffer.from(body);
     const m = /bytes=(\d+)-(\d+)/.exec(req.headers.range || "");
@@ -44,10 +50,15 @@ before(async () => {
 });
 after(() => server.close());
 
-// Runs the CLI: { code, out, err, lines: out's lines, parsed }.
-function run(args) {
+// Runs the CLI: { code, out, err, lines: out's lines, parsed }; with its
+// pointer cache in `cache` (a new folder each run unless given).
+const folders = [];
+const folder = () => (folders.push(mkdtempSync(join(tmpdir(), "places-cache-"))), folders.at(-1));
+after(() => folders.forEach((f) => rmSync(f, { recursive: true, force: true })));
+function run(args, { cache = folder() } = {}) {
   return new Promise((resolve) => {
-    execFile(process.execPath, [CLI, ...args, "--boundaries", base, "--places", `${base}latest.json`], (err, out, errOut) =>
+    const env = { ...process.env, XDG_CACHE_HOME: cache };
+    execFile(process.execPath, [CLI, ...args, "--boundaries", base, "--places", `${base}latest.json`], { env }, (err, out, errOut) =>
       resolve({ code: err ? err.code : 0, out, err: errOut, get lines() { return out.split("\n").filter(Boolean).map((l) => JSON.parse(l)); } }),
     );
   });
@@ -98,6 +109,65 @@ test("search: a place a line, best first", async () => {
   assert.deepEqual(lines.map((p) => [p.osm, p.name]), [["r1", "Square"]]);
   assert.deepEqual(osm(await run(["search", "east", "--limit", "1"])), ["r4"]);
   assert.deepEqual(await run(["search", "zz"]).then((r) => [r.code, r.out]), [0, ""]);
+});
+
+test("pointer cache: a second run asks for neither pointer", async () => {
+  const cache = folder();
+  asked.length = 0;
+  await run(["boundary", "r1"], { cache });
+  await run(["search", "squ"], { cache });
+  assert.deepEqual(asked.filter((n) => n.endsWith(".json")), ["boundaries.json", "latest.json"]);
+  asked.length = 0;
+  assert.deepEqual(osm(await run(["boundary", "r4"], { cache })), ["r4"]);
+  assert.deepEqual(osm(await run(["search", "eas"], { cache })), ["r4"]);
+  assert.deepEqual(asked.filter((n) => n.endsWith(".json")), []);
+  assert.equal(readdirSync(join(cache, "places")).length, 2);
+});
+
+test("pointer cache: one kept more than a day is asked for again", async () => {
+  const cache = folder();
+  await run(["boundary", "r1"], { cache });
+  const [kept] = readdirSync(join(cache, "places"));
+  const file = join(cache, "places", kept);
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), at: Date.now() - 25 * 3600e3 }));
+  asked.length = 0;
+  await run(["boundary", "r1"], { cache });
+  assert.deepEqual(asked.filter((n) => n.endsWith(".json")), ["boundaries.json"]);
+});
+
+test("pointer cache: a kept pointer naming files since deleted (a new build out) is asked for again, and the run works", async () => {
+  const cache = folder();
+  await run(["boundary", "r1"], { cache });
+  await run(["search", "squ"], { cache });
+  // A new build: other names, the old files gone.
+  const now = served();
+  const v = "bbbbbbbbbbbbbbbb";
+  const next = { ...pointer, version: v, fgb: `boundaries-${v}.fgb`, idx: `boundaries-${v}.idx` };
+  files = {
+    "boundaries.json": JSON.stringify(next), [next.fgb]: now[pointer.fgb], [next.idx]: now[pointer.idx],
+    "places-new.bin": places, "latest.json": JSON.stringify({ url: `${base}places-new.bin` }),
+  };
+  try {
+    asked.length = 0;
+    const r = await run(["boundary", "r4"], { cache });
+    assert.deepEqual([r.code, osm(r)], [0, ["r4"]], r.err);
+    const s = await run(["search", "eas"], { cache });
+    assert.deepEqual([s.code, osm(s)], [0, ["r4"]], s.err);
+    assert.deepEqual(asked.filter((n) => n.endsWith(".json")), ["boundaries.json", "latest.json"], "each asked for once");
+    // And kept: the next run asks for neither.
+    asked.length = 0;
+    await run(["boundary", "r1"], { cache });
+    assert.deepEqual(asked.filter((n) => n.endsWith(".json")), []);
+  } finally {
+    files = undefined;
+  }
+});
+
+test("pointer cache: a folder it can't write to is no matter", async () => {
+  const cache = folder();
+  writeFileSync(join(cache, "places"), "a file, not a folder");
+  const r = await run(["boundary", "r1"], { cache });
+  assert.deepEqual([r.code, osm(r)], [0, ["r1"]]);
 });
 
 test("usage: help, and bad usage exits 2", async () => {

@@ -4,6 +4,7 @@
 
 import { parseArgs } from "node:util";
 import { searchPlaces, boundaryOf, parentsOf, childrenOf, neighboursOf, PLACES, BOUNDARIES } from "../src/index.js";
+import { pointerCache, cacheDir } from "./pointer-cache.mjs";
 
 const HELP = `Places and their outlines, from OpenStreetMap (ODbL, © OpenStreetMap contributors).
 
@@ -25,6 +26,9 @@ Options:
   --places URL        the place index's pointer (default ${PLACES})
   --boundaries URL    where the boundary file is (default ${BOUNDARIES})
   -h, --help
+
+Which files make up the current data is kept a day in ${cacheDir()};
+delete it to start afresh.
 
 Prints one JSON object a line. For one GeoJSON file of outlines:
   places boundary r1,r2 | jq -s '{type: "FeatureCollection", features: .}' > places.geojson
@@ -61,7 +65,8 @@ if (o.help || !command) {
 // One JSON object a line, whatever the command: a place, a summary, an
 // outline (newline-delimited GeoJSON, for a boundary).
 const print = (v) => process.stdout.write(JSON.stringify(v) + "\n");
-const bopts = { base: o.boundaries ?? BOUNDARIES };
+const fetch = pointerCache();
+const bopts = { base: o.boundaries ?? BOUNDARIES, fetch };
 let missing = 0;
 const notFound = (id) => {
   missing++;
@@ -74,7 +79,7 @@ if (command === "search") {
   if (near && (near.length !== 2 || near.some(Number.isNaN))) usage("--near: LON,LAT");
   const limit = o.limit === undefined ? 8 : Number(o.limit);
   if (!(limit > 0)) usage("--limit: a number");
-  for (const p of await searchPlaces(args.join(" "), { near, limit, index: o.places ?? PLACES })) print(p);
+  for (const p of await searchPlaces(args.join(" "), { near, limit, index: o.places ?? PLACES, fetch })) print(p);
 } else if (command === "boundary") {
   // Each an argument, or several to one, by commas: r1 r2, or r1,r2.
   const ids = args.flatMap((a) => a.split(",")).map((id) => id.trim()).filter(Boolean);

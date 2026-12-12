@@ -89,17 +89,30 @@ export async function searchPlaces(query, { limit = 8, near, within, adjust, fil
   const q = normalize(query);
   const c = compact(q);
   if (!c || /^[a-z0-9]$/.test(c)) return []; // wait for a second letter
-  const idx = await loadIndex(index, fetchFn);
-  if (!idx) return [];
   // "The" may or may not be part of the name: the Hague is "The Hague", the
   // Annex is "Annex" (OSM's names of neighbourhoods mostly go without it).
   const queries = /^the ./.test(q) ? [q, q.slice(4)] : [q];
   const hits = []; // { p, q: the query it matched }
-  for (const query of queries) {
-    const { records } = await idx.lookup(query);
-    for (const r of records) {
-      const p = parsePlace(r.text);
-      if (matches(p, query)) hits.push({ p, q: query });
+  // An index open while a new build went out may be gone, or a pointer
+  // kept a while (the command line's) name one: the pointer is read again, once.
+  for (let attempt = 0; ; attempt++) {
+    const opening = loadIndex(index, fetchFn);
+    try {
+      const idx = await opening;
+      if (!idx) return [];
+      for (const query of queries) {
+        const { records } = await idx.lookup(query);
+        for (const r of records) {
+          const p = parsePlace(r.text);
+          if (matches(p, query)) hits.push({ p, q: query });
+        }
+      }
+      break;
+    } catch (err) {
+      if (attempt > 0) throw err;
+      hits.length = 0;
+      const indexes = indexCache.get(fetchFn);
+      if (indexes?.get(index) === opening) indexes.delete(index);
     }
   }
   const exact = hits.filter((h) => compact(normalize(h.p.name)) === compact(h.q)).map((h) => h.p);
