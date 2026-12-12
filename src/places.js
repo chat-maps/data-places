@@ -18,6 +18,15 @@
 // ski areas and universities, and parts of places (a city's districts and
 // neighbourhoods), have the town they're in first in their context.
 
+import { open } from "./prefixshards/index.js";
+
+/**
+ * The line format's id, stored in the index file's meta. Bump it with any
+ * change to the columns, placeKey or placeScore: openPlaces then refuses
+ * files built with another, rather than misreading them.
+ */
+export const PLACE_FORMAT = "places-1";
+
 /** The pointer to the current place index ({ url, source, timestamp }), which the Place index workflow writes. */
 export const PLACES = "https://files.furfle.com/site/places/latest.json";
 
@@ -48,6 +57,19 @@ export const placeKey = (line) => line.split("\t", 2)[1];
 export function placeScore(line) {
   const c = line.split("\t", 7);
   return Number(c[5]) * 10 + Number(c[6]) * 3;
+}
+
+/**
+ * Open a place index file (the url the pointer names) for lookups: a
+ * prefixshards index whose rows are place lines. One request.
+ * @param {string} url
+ * @param {{fetch?: typeof fetch, initialBytes?: number}} [opts]
+ */
+export async function openPlaces(url, { fetch = globalThis.fetch, initialBytes } = {}) {
+  const index = await open(url, { fetch, initialBytes, keyOf: placeKey, scoreOf: placeScore });
+  const format = index.meta?.format;
+  if (format !== PLACE_FORMAT) throw new Error(`place index: ${url} is ${format ? `format ${format}` : "of no known format"}; this reader reads ${PLACE_FORMAT}`);
+  return index;
 }
 
 const round3 = (x) => Math.round(x * 1e3) / 1e3;

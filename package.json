@@ -8,6 +8,8 @@
   "exports": {
     "./places": "./src/places.js",
     "./fgb": "./src/fgb.js",
+    "./prefixshards": "./src/prefixshards/index.js",
+    "./prefixshards/build": "./src/prefixshards/build.js",
     "./boundary-index": "./tools/boundaries.mjs"
   },
   "files": ["src", "tools/boundaries.mjs"],
@@ -18,7 +20,6 @@
   "engines": { "node": ">=22" },
   "devDependencies": {
     "@duckdb/node-api": "^2.0.1-r.1",
-    "flatgeobuf": "4.7.0",
-    "prefixshards": "https://codeload.github.com/chat-maps/prefixshards/tar.gz/6820d68b5d36f7658b382e8f313feb885d08bca0"
+    "flatgeobuf": "4.7.0"
   }
 }
