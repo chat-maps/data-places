@@ -1,5 +1,8 @@
 # prefixshards file format (version 1)
 
+> [!CAUTION]
+> Warning: this file was authored by Claude and not yet reviewed by a human. It's likely accurate, but painful to read.
+
 How the bytes are laid out, for anyone writing their own reader. For what the
 format is for and how to use the library, see [prefixshards.md](prefixshards.md).
 
@@ -96,7 +99,7 @@ them means a new version.
 ## The place index
 
 `site/places/places-<hash>.bin` is a prefixshards file whose rows are place
-lines (see the [README](../README.md#the-place-index)). `meta.meta.format`
+lines (see [the data files](data.md#the-place-index)). `meta.meta.format`
 names the line format (currently `places-1`). Read it with
 `openPlaces(url)`, which supplies the right `keyOf` and `scoreOf` and checks
 the format.

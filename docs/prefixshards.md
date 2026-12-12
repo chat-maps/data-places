@@ -1,5 +1,8 @@
 # prefixshards
 
+> [!CAUTION]
+> Warning: this file was authored by Claude and not yet reviewed by a human. It's likely accurate, but painful to read.
+
 The place index's file format, in `src/prefixshards/`. The byte-level specification is [format.md](format.md).
 
 Search-as-you-type over hundreds of thousands of names, from one static file
