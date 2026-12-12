@@ -74,12 +74,18 @@ if (command === "search") {
   const ids = args;
   if (!ids.length) usage("boundary: give an id");
   const pick = o.kind ? (cands) => cands.find((c) => c.kind === o.kind) : undefined;
-  const found = [];
-  for (const id of ids) {
-    const f = await boundaryOf(id, { ...bopts, pick });
-    if (f) found.push(f);
-    else notFound(id);
-  }
+  // A few at a time, in order.
+  const got = new Array(ids.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length) {
+      const i = next++;
+      got[i] = await boundaryOf(ids[i], { ...bopts, pick });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, ids.length) }, worker));
+  const found = got.filter(Boolean);
+  ids.forEach((id, i) => got[i] || notFound(id));
   if (ids.length === 1) {
     if (found.length) print(found[0], 0);
   } else print({ type: "FeatureCollection", features: found }, 0);
