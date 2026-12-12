@@ -25,6 +25,7 @@ Usage:
 Options:
   --places URL        the place index's pointer (default ${PLACES})
   --boundaries URL    where the boundary file is (default ${BOUNDARIES})
+  --stats             afterwards, on stderr: the requests made and KB read
   -h, --help
 
 Which files make up the current data is kept a day in ${cacheDir()};
@@ -50,6 +51,7 @@ try {
       kind: { type: "string" },
       places: { type: "string" },
       boundaries: { type: "string" },
+      stats: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -65,7 +67,16 @@ if (o.help || !command) {
 // One JSON object a line, whatever the command: a place, a summary, an
 // outline (newline-delimited GeoJSON, for a boundary).
 const print = (v) => process.stdout.write(JSON.stringify(v) + "\n");
-const fetch = pointerCache();
+// The network's requests, and what came of them, for --stats: bytes as read
+// (after any decompression; byte ranges, most of it, aren't compressed).
+const stats = { requests: 0, bytes: 0, kept: 0, counting: [] };
+const counted = async (url, init) => {
+  stats.requests++;
+  const res = await globalThis.fetch(url, init);
+  stats.counting.push(res.clone().arrayBuffer().then((b) => (stats.bytes += b.byteLength), () => {}));
+  return res;
+};
+const fetch = pointerCache({ fetch: counted, onKept: () => stats.kept++ });
 const bopts = { base: o.boundaries ?? BOUNDARIES, fetch };
 let missing = 0;
 const notFound = (id) => {
@@ -109,5 +120,11 @@ if (command === "search") {
   else notFound(args[0]);
 } else {
   usage(`no command ${command}`);
+}
+if (o.stats) {
+  await Promise.all(stats.counting);
+  const kb = (stats.bytes / 1024).toFixed(1);
+  const kept = stats.kept ? `; ${stats.kept} pointer${stats.kept > 1 ? "s" : ""} from the cache` : "";
+  process.stderr.write(`places: ${stats.requests} request${stats.requests === 1 ? "" : "s"}, ${kb} KB${kept}\n`);
 }
 process.exitCode = missing ? 1 : 0;

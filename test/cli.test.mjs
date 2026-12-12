@@ -170,6 +170,18 @@ test("pointer cache: a folder it can't write to is no matter", async () => {
   assert.deepEqual([r.code, osm(r)], [0, ["r1"]]);
 });
 
+test("--stats: the requests made and KB read, on stderr; pointers from the cache said so", async () => {
+  const cache = folder();
+  // The pointer (with the file's header in it), a page of the id index, the feature.
+  const first = await run(["boundary", "r1", "--stats"], { cache });
+  assert.match(first.err, /^places: 3 requests, \d+\.\d KB\n$/);
+  assert.deepEqual(osm(first), ["r1"], "stdout as without");
+  const again = await run(["boundary", "r4", "--stats"], { cache });
+  assert.match(again.err, /^places: 2 requests, \d+\.\d KB; 1 pointer from the cache\n$/);
+  // Not without it.
+  assert.equal((await run(["boundary", "r1"], { cache })).err, "");
+});
+
 test("usage: help, and bad usage exits 2", async () => {
   const help = await run(["--help"]);
   assert.equal(help.code, 0);
