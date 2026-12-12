@@ -5,10 +5,11 @@
 ## What's here
 
 - **`tools/build-places-osm.mjs`:** the build. It reads the filtered planet extract, writes the place index (`tools/place-index.mjs`, `tools/place-names.mjs`) and the boundary file (`tools/boundaries.mjs`, `tools/place-parts.mjs`, `tools/osm-relations.mjs`), and uses DuckDB as its working database. Its header says what counts as a place.
-- **`tools/relayout-place-index.mjs`:** rebuilds the published index from its own rows with the current settings. Use it for a layout change that needs no OSM build.
-- **`src/places.js`:** the index's line format: `KINDS`, `normalize`, `placeKey`, `parsePlace`, and `PLACES`, the pointer's address.
+- **`tools/relayout-place-index.mjs`:** rebuilds the published index from its own lines with the current settings. Use it for a layout or meta change that needs no OSM build. It can't change the line format itself.
+- **`src/places.js`:** the index's line format (`KINDS`, `normalize`, `placeKey`, `placeScore`, `parsePlace`), its id `PLACE_FORMAT`, `openPlaces` to read an index file, and `PLACES`, the pointer's address.
+- **`src/prefixshards/`:** the index's file format: prefix search in one static file, read with HTTP range requests. See [docs/prefixshards.md](docs/prefixshards.md). It was chat-maps/prefixshards until it moved here.
 - **`src/fgb.js`:** a small FlatGeobuf reader for one feature at a time, by byte range.
-- **Package exports:** website imports `data-places/places`, `data-places/fgb` and, in its tests, `data-places/boundary-index`. It pins this repo to a commit in its `package.json`.
+- **Package exports:** `data-places/places`, `data-places/fgb`, `data-places/prefixshards` (the reader) and `data-places/prefixshards/build`. Website imports the first three and, in its tests, `data-places/boundary-index`. It pins this repo to a commit in its `package.json`.
 
 ## Building
 
@@ -38,7 +39,7 @@ The bucket's S3 keys are organization secrets.
 
 ## The place index
 
-The index is one [prefixshards](https://github.com/chat-maps/prefixshards) file. Each place is a line, keyed by its normalised name, with tab-separated columns. Empty columns at the end are left off. New columns are only ever added at the end, so readers should ignore columns they don't know.
+The index is one [prefixshards](docs/prefixshards.md) file. Each place is a line, keyed by its normalised name, with tab-separated columns. Empty columns at the end are left off. New columns are only ever added at the end, so readers should ignore columns they don't know.
 
 | Column | From |
 |---|---|
@@ -52,7 +53,17 @@ The index is one [prefixshards](https://github.com/chat-maps/prefixshards) file.
 | `wikidata` | OSM `wikidata` (`Q1726`), else its place node's; empty when it has none |
 | `display` | the name to show when it isn't the line's own: on a line under a place's local name, its English name. Empty on other lines |
 
-Neither the key nor the line's score is stored: both are worked out from the line (`placeKey` and `placeScore` in `src/places.js`, passed to prefixshards' `open`). The score is 10·`qrankBucket` + 3·`populationBucket`.
+Neither the key nor the line's score is stored: both are worked out from the line (`placeKey` and `placeScore` in `src/places.js`). The score is 10·`qrankBucket` + 3·`populationBucket`. Open an index with `openPlaces(url)`, which supplies both.
+
+The file's meta (prefixshards' `index.meta`) is:
+
+| Field | |
+|---|---|
+| `format` | the line format, `PLACE_FORMAT` (`places-1`). It changes with any change to the columns, `placeKey` or `placeScore`, and `openPlaces` refuses any other. A test pins the format so a change can't slip by |
+| `source`, `timestamp` | where the data is from (`osm`) and the OSM data's date, as in the pointer |
+| `lines` | index lines before short names, local-name lines included |
+| `places` | distinct places (ids) |
+| `built`, `commit` | when it was built, and the data-places commit it was built from (on the workflow; `null` locally) |
 
 Some places get extra lines under other names:
 - **Local names:** a place whose `name` differs from its `name:en` is also listed under `name`, with `display` set to the English name. "munchen" finds München, shown as "Munich (München)". Only English and local names are indexed.
@@ -92,7 +103,7 @@ The geometry is OSM's. Relations whose rings don't close or cross are drawn from
 
 ## Licence
 
-- **Code:** MIT (see [LICENSE](LICENSE)).
+- **Code:** MIT (see [LICENSE](LICENSE); `src/prefixshards/` has its own, [src/prefixshards/LICENSE](src/prefixshards/LICENSE)).
 - **Data:** the place index and boundary file are ODbL, © OpenStreetMap contributors. Rankings use Wikidata QRank (CC0).
 
 This history was carried over from chat-maps/website (`tools/`, `js/core/fgb.js`, the workflows and tests).

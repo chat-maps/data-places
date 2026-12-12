@@ -6,9 +6,9 @@ import { gunzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DuckDBInstance } from "@duckdb/node-api";
-import { open } from "prefixshards";
+import { build } from "../src/prefixshards/build.js";
 import { placeLine, indexLines, exportPlaces, buildIndex } from "../tools/place-index.mjs";
-import { parsePlace, placeKey, placeScore } from "../src/places.js";
+import { PLACE_FORMAT, openPlaces, parsePlace, placeKey, placeScore } from "../src/places.js";
 
 const row = (o) => ({ name_en: null, kind: "city", town: null, region: "Bavaria", country: "Germany", w: 11.36, s: 48.06, e: 11.72, n: 48.25, qrank: 1e6, population: 1.5e6, wikidata: null, ...o });
 
@@ -93,21 +93,42 @@ test("every place as a table, a row each", async () => {
   }
 });
 
-test("the index stores neither key nor score, and is read back with placeKey and placeScore", async () => {
+// A fetch that serves these bytes by range, as the bucket does.
+const serve = (bytes) => async (url, init) => {
+  const [a, b] = /^bytes=(\d+)-(\d+)$/.exec(init.headers.Range).slice(1).map(Number);
+  const part = bytes.subarray(a, Math.min(b + 1, bytes.length));
+  return new Response(part, { status: 206, headers: { "content-range": `bytes ${a}-${a + part.length - 1}/${bytes.length}` } });
+};
+
+test("openPlaces reads the index, its keys and scores worked out from the lines", async () => {
   const lines = indexLines([
     row({ osm: "r1", name: "München", name_en: "Munich", qrank: 1e6, population: 1.5e6 }),
     row({ osm: "r2", name: "Münster", qrank: 1e4, population: 3e5 }),
     row({ osm: "r3", name: "Munich", region: "North Dakota", country: "United States", qrank: 100, population: 200 }),
   ]);
-  const { bytes } = buildIndex(lines, { source: "test" });
-  const fetch = async (url, init) => {
-    const [a, b] = /^bytes=(\d+)-(\d+)$/.exec(init.headers.Range).slice(1).map(Number);
-    const part = bytes.subarray(a, Math.min(b + 1, bytes.length));
-    return new Response(part, { status: 206, headers: { "content-range": `bytes ${a}-${a + part.length - 1}/${bytes.length}` } });
-  };
-  await assert.rejects(open("x", { fetch, keyOf: placeKey }), /scoreOf/);
-  const index = await open("x", { fetch, keyOf: placeKey, scoreOf: placeScore });
+  const index = await openPlaces("x", { fetch: serve(buildIndex(lines, { source: "test", timestamp: "2026-11-30T00:59:59Z" }).bytes) });
   const found = (await index.lookup("mun")).records.map((r) => [parsePlace(r.text).osm, parsePlace(r.text).name, r.score]);
   assert.deepEqual(found, [["r1", "München", placeScore(lines[0])], ["r1", "Munich", placeScore(lines[0])], ["r2", "Münster", placeScore(lines[1])], ["r3", "Munich", placeScore(lines[2])]]);
   assert.deepEqual(parsePlace((await index.lookup("munster")).records[0].text).bbox, [11.36, 48.06, 11.72, 48.25]);
+  // Four lines (München's local name too), three places.
+  const { built, ...meta } = index.meta;
+  assert.deepEqual(meta, { format: PLACE_FORMAT, source: "test", timestamp: "2026-11-30T00:59:59Z", lines: 4, places: 3, commit: process.env.GITHUB_SHA || null });
+  assert.ok(!Number.isNaN(Date.parse(built)));
+});
+
+test("openPlaces refuses an index of another line format", async () => {
+  const line = placeLine({ osm: "r1", name: "Munich", kind: "city", bbox: [11.36, 48.06, 11.72, 48.25] });
+  const file = (meta) => serve(build([{ key: placeKey(line), score: placeScore(line), data: line }], { meta, keyOf: placeKey, scoreOf: placeScore }));
+  await assert.rejects(openPlaces("x", { fetch: file({ source: "osm" }) }), /of no known format; this reader reads places-1/);
+  await assert.rejects(openPlaces("x", { fetch: file({ format: "places-0" }) }), /is format places-0/);
+});
+
+test("the line format is PLACE_FORMAT's: a change here needs PLACE_FORMAT bumped", () => {
+  // If this fails, the columns, placeKey or placeScore changed, and files
+  // already published would be misread: bump PLACE_FORMAT, then update this.
+  const line = placeLine({ osm: "r1", name: "Munich", kind: "city", context: "Bavaria, Germany", bbox: [11.36, 48.06, 11.72, 48.25], qrank: 1e6, population: 1.5e6, wikidata: "Q1726", display: "Munich" });
+  assert.equal(PLACE_FORMAT, "places-1");
+  assert.equal(line, "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12\tQ1726\tMunich");
+  assert.deepEqual([placeKey(line), placeScore(line)], ["Munich", 216]);
+  assert.deepEqual(parsePlace(line), { osm: "r1", name: "Munich", kind: "city", context: "Bavaria, Germany", bbox: [11.36, 48.06, 11.72, 48.25], q: 18, p: 12, wikidata: "Q1726", display: "Munich" });
 });

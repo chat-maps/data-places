@@ -12,8 +12,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { build } from "prefixshards/build";
-import { KINDS, normalize, placeKey, placeScore } from "../src/places.js";
+import { build } from "../src/prefixshards/build.js";
+import { KINDS, PLACE_FORMAT, normalize, placeKey, placeScore } from "../src/places.js";
 import { shortNameLines } from "./place-names.mjs";
 import { PUBLIC, upload } from "./upload.mjs";
 
@@ -97,23 +97,40 @@ COPY (
 }
 
 /**
+ * The index file's meta: the line format (PLACE_FORMAT), the data's source
+ * and timestamp, how many index lines (before short names) and distinct
+ * places, and when and from which commit it was built.
+ * @param {{source: string, timestamp: string}} info
+ * @param {{lines: number, places: number}} counts
+ */
+export function indexMeta({ source, timestamp }, { lines, places }) {
+  return { format: PLACE_FORMAT, source, timestamp, lines, places, built: new Date().toISOString(), commit: process.env.GITHUB_SHA || null };
+}
+
+/**
+ * The index file for these place lines and short-name lines.
+ * @param {string[]} all
+ * @param {object} meta  stored in the file (indexMeta)
+ * @returns {{bytes: Uint8Array, name: string}}  name: places-<hash>.bin
+ */
+export function indexFile(all, meta) {
+  // Ranked by placeScore, which the summaries keep the best of, for short
+  // queries; neither key nor score is stored, as both come from the line.
+  const bytes = build(all.map((line) => ({ key: placeKey(line), score: placeScore(line), data: line })), { meta, keyOf: placeKey, scoreOf: placeScore });
+  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+  return { bytes, name: `places-${hash}.bin` };
+}
+
+/**
  * The index file for these lines.
  * @param {string[]} lines
- * @param {object} info  stored in the file
+ * @param {{source: string, timestamp: string}} info  stored in the file
  * @returns {{bytes: Uint8Array, name: string}}  name: places-<hash>.bin
  */
 export function buildIndex(lines, info) {
   // "Municipality of Jasper" is also listed as "Jasper".
   const all = [...lines, ...shortNameLines(lines)];
-  // Ranked by placeScore, which the summaries keep the best of, for short
-  // queries; neither key nor score is stored, as both come from the line.
-  const bytes = build(all.map((line) => ({ key: placeKey(line), score: placeScore(line), data: line })), {
-    meta: { ...info, places: lines.length },
-    keyOf: placeKey,
-    scoreOf: placeScore,
-  });
-  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
-  return { bytes, name: `places-${hash}.bin` };
+  return indexFile(all, indexMeta(info, { lines: lines.length, places: new Set(lines.map((l) => l.split("\t", 1)[0])).size }));
 }
 
 /**
