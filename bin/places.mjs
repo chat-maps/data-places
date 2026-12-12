@@ -11,9 +11,9 @@ Usage:
   places search <query> [--near LON,LAT] [--limit N]
       Places whose name starts with the query, best first.
   places boundary <id>... [--kind KIND]
-      Outlines as GeoJSON: a Feature for one id, a FeatureCollection for
-      several (as arguments or comma-separated: r1,Q2). An id is an OSM
-      id (r2062153) or a Wikidata item (Q200166).
+      Outlines, a GeoJSON Feature each, in the order given; ids as
+      arguments or comma-separated (r1,Q2). An id is an OSM id (r2062153)
+      or a Wikidata item (Q200166).
       With --kind, a Wikidata item drawn more than once gives its outline
       of that kind, if it has one.
   places parents <id>      The places around it, nearest first.
@@ -25,6 +25,9 @@ Options:
   --places URL        the place index's pointer (default ${PLACES})
   --boundaries URL    where the boundary file is (default ${BOUNDARIES})
   -h, --help
+
+Prints one JSON object a line. For one GeoJSON file of outlines:
+  places boundary r1,r2 | jq -s '{type: "FeatureCollection", features: .}' > places.geojson
 
 Exits 1 when an id isn't found (the others are still printed), 2 on bad usage.`;
 
@@ -55,8 +58,9 @@ if (o.help || !command) {
   process.exit(command || o.help ? 0 : 2);
 }
 
-// Lists indented, to read; outlines on one line (indented, every point would be).
-const print = (v, indent = 2) => process.stdout.write(JSON.stringify(v, null, indent) + "\n");
+// One JSON object a line, whatever the command: a place, a summary, an
+// outline (newline-delimited GeoJSON, for a boundary).
+const print = (v) => process.stdout.write(JSON.stringify(v) + "\n");
 const bopts = { base: o.boundaries ?? BOUNDARIES };
 let missing = 0;
 const notFound = (id) => {
@@ -70,31 +74,33 @@ if (command === "search") {
   if (near && (near.length !== 2 || near.some(Number.isNaN))) usage("--near: LON,LAT");
   const limit = o.limit === undefined ? 8 : Number(o.limit);
   if (!(limit > 0)) usage("--limit: a number");
-  print(await searchPlaces(args.join(" "), { near, limit, index: o.places ?? PLACES }));
+  for (const p of await searchPlaces(args.join(" "), { near, limit, index: o.places ?? PLACES })) print(p);
 } else if (command === "boundary") {
   // Each an argument, or several to one, by commas: r1 r2, or r1,r2.
   const ids = args.flatMap((a) => a.split(",")).map((id) => id.trim()).filter(Boolean);
   if (!ids.length) usage("boundary: give an id");
   const pick = o.kind ? (cands) => cands.find((c) => c.kind === o.kind) : undefined;
-  // A few at a time, in order.
+  // A few at a time, each printed as soon as it and those before it are in.
   const got = new Array(ids.length);
-  let next = 0;
+  let next = 0, shown = 0;
+  const flush = () => {
+    for (; shown < ids.length && got[shown] !== undefined; shown++) {
+      if (got[shown]) print(got[shown]);
+      else notFound(ids[shown]);
+    }
+  };
   const worker = async () => {
     while (next < ids.length) {
       const i = next++;
-      got[i] = await boundaryOf(ids[i], { ...bopts, pick });
+      got[i] = (await boundaryOf(ids[i], { ...bopts, pick })) ?? null;
+      flush();
     }
   };
   await Promise.all(Array.from({ length: Math.min(8, ids.length) }, worker));
-  const found = got.filter(Boolean);
-  ids.forEach((id, i) => got[i] || notFound(id));
-  if (ids.length === 1) {
-    if (found.length) print(found[0], 0);
-  } else print({ type: "FeatureCollection", features: found }, 0);
 } else if (["parents", "children", "neighbours"].includes(command)) {
   if (args.length !== 1) usage(`${command}: give one id`);
   const list = await { parents: parentsOf, children: childrenOf, neighbours: neighboursOf }[command](args[0], bopts);
-  if (list) print(list);
+  if (list) for (const p of list) print(p);
   else notFound(args[0]);
 } else {
   usage(`no command ${command}`);

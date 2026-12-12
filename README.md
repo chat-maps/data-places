@@ -26,12 +26,12 @@ await boundaryOf("Q123", { pick: (cands) => cands.find((c) => c.kind === "county
 ```bash
 npx github:chat-maps/data-places search "waterl" --near -80.5,43.5
 npx github:chat-maps/data-places boundary Q200166 > kitchener.geojson
-npx github:chat-maps/data-places boundary r2062153,Q90 > places.geojson    # several (or as separate arguments): a FeatureCollection
+npx github:chat-maps/data-places boundary r2062153,Q90 > places.geojsonl   # several (or as separate arguments)
 npx github:chat-maps/data-places boundary Q31487 --kind district         # an item drawn more than once: the one of that kind
 npx github:chat-maps/data-places neighbours r2062153                     # also parents, children
 ```
 
-Output is JSON: outlines as GeoJSON, one line each; the rest indented. An id not found is reported on stderr and exits 1, the others still printed. `--places` and `--boundaries` point it at other copies of the files. `places --help` lists everything.
+Output is one JSON object a line, for every command: a place, a summary, or an outline (a GeoJSON Feature: newline-delimited GeoJSON, which GDAL and QGIS read). For one GeoJSON file, `places boundary r1,r2 | jq -s '{type: "FeatureCollection", features: .}' > places.geojson`. An id not found is reported on stderr and exits 1, the others still printed. `--places` and `--boundaries` point it at other copies of the files. `places --help` lists everything.
 
 The package exports `searchPlaces`, `boundaryOf`, `parentsOf`, `neighboursOf`, `childrenOf`, `normalize` (how a query and a name are compared), `KINDS`, `REGION_ABBR`, and the data's addresses `PLACES` and `BOUNDARIES`. Everything else is internal.
 
