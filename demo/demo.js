@@ -105,7 +105,7 @@ async function search() {
   const near = [Number(c.lng.toFixed(2)), Number(c.lat.toFixed(2))];
   try {
     const places = await call(`await searchPlaces(${JSON.stringify(query)}, { near: [${near}] })`, () => searchPlaces(query, { near, fetch: counted }),
-      (places) => (places.length ? `${places.length} ${places.length === 1 ? "place" : "places"}: ${places.slice(0, 3).map((p) => p.name).join(", ")}${places.length > 3 ? ", …" : ""}` : "nothing"));
+      (places) => (places.length ? `${places.length} ${places.length === 1 ? "place" : "places"}: ${places.slice(0, 3).map((p) => (p.context ? `${p.name} (${p.context.split(", ")[0]})` : p.name)).join(", ")}${places.length > 3 ? ", …" : ""}` : "nothing"));
     if (mine !== typed) return;
     $("results").replaceChildren(...places.map((p) => {
       const li = el("li", {},
