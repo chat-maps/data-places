@@ -231,3 +231,4 @@ const items = (places = [], kinds = true) => places.map((s) => {
 
 addEventListener("hashchange", () => show(decodeURIComponent(location.hash.slice(1))));
 if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1)));
+else $("q").focus(); // nothing to show yet: ready to type
