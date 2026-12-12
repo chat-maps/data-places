@@ -1,4 +1,4 @@
-# prefixshards file format, version 2
+# prefixshards file format, version 3
 
 This document specifies the on-disk format read by `src/prefixshards/index.js` and written by `src/prefixshards/build.js`. For what the format is for and how to use the library, see [prefixshards.md](prefixshards.md).
 
@@ -18,20 +18,18 @@ A prefixshards file is a sorted set of text rows, each with a key and a score. I
 
 | Section | Length | Encoding |
 |---|---|---|
-| Header | 20 bytes | fixed |
+| Header | 16 bytes | fixed |
 | Meta | `metaLength` | UTF-8 JSON |
 | Table of contents | `contentsLength` | raw DEFLATE |
-| Exact rows | `exactLength` | one blob |
 | Summaries | sum of summary lengths | blobs, back to back |
 | Shards | sum of shard lengths | blobs, back to back |
 
 Offsets are not stored. Every section starts where the previous one ends:
 
 ```
-metaOffset     = 20
-contentsOffset = 20 + metaLength
-exactOffset    = contentsOffset + contentsLength
-summaryOffset  = exactOffset + exactLength     // first summary blob
+metaOffset     = 16
+contentsOffset = 16 + metaLength
+summaryOffset  = contentsOffset + contentsLength   // first summary blob
 shardOffset    = summaryOffset + Σ summary lengths
 ```
 
@@ -42,21 +40,19 @@ Blob *i* within the summaries or the shards starts at that section's offset plus
 | Offset | Type | Field | Value |
 |---|---|---|---|
 | 0 | 4 bytes | magic | `PSHD` (`50 53 48 44`) |
-| 4 | u32 | version | `2` |
+| 4 | u32 | version | `3` |
 | 8 | u32 | metaLength | length of the meta section |
 | 12 | u32 | contentsLength | length of the compressed table of contents |
-| 16 | u32 | exactLength | length of the exact-rows blob (`0` if there are none) |
 
-Example (the place index of 2026-12-12):
+Example:
 
 ```
-000000 50 53 48 44 02 00 00 00 75 01 00 00 09 16 00 00  >PSHD....u.......<
-000010 99 46 00 00                                      >.F..<
+000000 50 53 48 44 03 00 00 00 75 01 00 00 ae 14 00 00  >PSHD....u.......<
 ```
 
-Here meta is 373 bytes, the table of contents 5,641 bytes and the exact rows 18,073 bytes.
+Here the version is 3, meta is 373 bytes and the table of contents 5,294 bytes.
 
-A reader must reject a file whose magic is not `PSHD` or whose version is not `2`.
+A reader must reject a file whose magic is not `PSHD` or whose version is not `3`.
 
 ## Meta
 
@@ -69,7 +65,7 @@ A JSON object:
 | `dropped` | number | Rows the builder discarded because their key normalized to the empty string. |
 | `shards` | number | Number of shards. |
 | `summaries` | number | Number of summary blobs. |
-| `exact` | number | Number of exact rows. |
+| `copies` | number | Number of copied rows across all blobs (see [Copies](#copies)). |
 | `k` | number | Maximum number of rows in a summary. |
 | `summaryBytes` | number | Size threshold used to decide which prefixes get a summary. |
 | `keyOf` | boolean | If true, keys may be omitted from rows and must be derived from the row's data. |
@@ -89,7 +85,6 @@ uleb   summaryBlobLength × summaryBlobCount
 uleb   shardCount
 keys   shardFirstKey     × shardCount           // key column, see below
 uleb   shardLength       × shardCount
-uleb   shardExactCount   × shardCount           // exact rows taken from each shard
 
 uleb   prefixCount
 keys   prefix            × prefixCount          // key column, sorted
@@ -114,10 +109,11 @@ Example: after `southtoledobendstatepark`, the key `spring` is stored as shared 
 
 ## Blobs
 
-The exact rows, each summary and each shard are blobs. A blob is raw DEFLATE of UTF-8 text made of lines separated by `\n`. The text stores a list of rows column by column:
+Each summary and each shard is a blob. A blob is raw DEFLATE of UTF-8 text made of lines separated by `\n`. The text stores a list of rows column by column, after a count of how many of them are copies:
 
 ```
-n                         // number of rows
+c                         // number of copies: the first c rows (see Copies)
+n                         // number of rows, copies included
 f₀ … fₙ₋₁                 // number of fields in each row, one line each
 field 0 of each row       // one line per row
 field 1 of each row       // one line per row with at least 2 fields
@@ -135,9 +131,10 @@ b\t3\tbaz
 c\t\tqux\tquux
 ```
 
-are stored as
+with no copies are stored as
 
 ```
+0
 3
 4
 3
@@ -173,7 +170,7 @@ A reader opening a file with `keyOf` or `scoreOf` set must be given the same fun
 
 All rows, sorted by key (then in input order), are cut into consecutive runs called shards. The table of contents lists each shard's first key. A shard holds every row from its first key up to, but not including, the next shard's first key. Rows with the same key may span two shards.
 
-The builder targets about `shardBytes` (default 65,536) compressed bytes per shard. Within the last quarter of a shard's rows, it places each cut where the fewest rows end up as exact rows ([Exact rows](#exact-rows)). This is not part of the format: readers make no assumption about where cuts fall.
+The builder targets about `shardBytes` (default 65,536) compressed bytes per shard. Within the last quarter of a shard's rows, it places each cut where the next shard needs the fewest copies ([Copies](#copies)). This is not part of the format: readers make no assumption about where cuts fall.
 
 The shards for a prefix `q` are the range `[a, b]`, where:
 
@@ -188,16 +185,16 @@ A prefix gets a summary when its shard range covers more than one shard and thos
 
 A summary holds the best `k` rows (default 1,000) whose key starts with the prefix and is longer than it. They are ordered by score (descending), then key, then data. `prefixRows` is the total number of such rows. A lookup through a summary is complete only if `prefixRows ≤ k`.
 
-Prefixes whose best rows are identical share a single summary blob.
+Prefixes whose summaries would be identical, copies included, share a single summary blob.
 
-## Exact rows
+## Copies
 
-A lookup must also return rows whose key is a prefix of the query: the query `jasperalberta` returns the row keyed `jasper`. Some of those rows would not be in the blobs a lookup reads. Copies of them are stored in the exact-rows blob:
+A lookup must also return rows whose key is a prefix of the query: the query `jasperalberta` returns the row keyed `jasper`. Each blob starts with copies of such rows that it would not otherwise hold, so a lookup needs nothing but the blobs it reads:
 
-1. Rows in shard *i* whose key is a prefix of shard *i*+1's first key. A query in that range reads from shard *i*+1 onward and would miss them.
-2. Rows whose key equals a summarized prefix. A summary only holds keys longer than its prefix.
+1. Shard *i* (*i* > 0) starts with copies of every row in shards before *i* whose key is a prefix of shard *i*'s first key (or equal to it), in key order.
+2. A summary for prefix `p` starts with copies of every row whose key is a prefix of `p` (or equal to it), in key order.
 
-These rows are also stored in their shards. In the exact-rows blob they appear in shard order. Shard *i* contributes the next `shardExactCount[i]` rows.
+Shard 0 has no copies. A shard's copies are also stored as rows of earlier shards; to list every row once, skip each blob's first `c` rows.
 
 ## Keys
 
@@ -219,16 +216,16 @@ Given a query string:
 
 1. `q = normalize(query)`.
 2. If `q` has a summary:
-   - candidates = the summary's rows, plus every exact row whose key is a prefix of `q`;
+   - candidates = all rows of the summary blob, copies included;
    - `complete = prefixRows ≤ k`.
 3. Otherwise:
    - find the shard range `[a, b]` for `q` and read shards `a` to `b` in one request;
-   - candidates = their rows, plus every exact row from a shard before `a` whose key is a prefix of `q`;
+   - candidates = shard `a`'s rows, copies included, and the rows of shards `a+1` to `b` without their copies;
    - `complete = true`.
 4. Keep the candidates whose key starts with `q`, or that `q` starts with.
 5. Sort by score (descending), then key, then data.
 
-Opening a file reads the header, meta, table of contents and exact rows, normally with a single request for the first `initialBytes` (default 98,304) bytes. After that, each lookup makes at most one request.
+Opening a file reads the header, meta and table of contents, normally with a single request for the first `initialBytes` (default 98,304) bytes. After that, each lookup makes at most one request.
 
 ## Compatibility
 
