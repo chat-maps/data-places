@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import * as prefixshards from "prefixshards";
 import { build } from "prefixshards/build";
 import { execFileSync } from "node:child_process";
-import { PLACES, placeKey } from "../src/places.js";
+import { PLACES, placeKey, placeScore } from "../src/places.js";
 import { writeIndex } from "./place-index.mjs";
 
 // The published index, whole, read from memory as the bucket would serve it.
@@ -28,11 +28,11 @@ const fetch = async (url, init) => {
 const magic = new TextDecoder().decode(await (await fetch(pointer.url, { headers: { Range: "bytes=0-3" } })).arrayBuffer());
 
 if (magic !== "PSHD") throw new Error(`${pointer.url} isn't a prefixshards file`);
-const index = await prefixshards.open(pointer.url, { fetch, keyOf: placeKey });
+const index = await prefixshards.open(pointer.url, { fetch, keyOf: placeKey, scoreOf: placeScore });
 const rows = (await index.rows(index.shards)).map((r) => ({ key: r.key, score: r.score, data: r.text }));
 const meta = index.meta;
 
-const bytes = build(rows, { meta, keyOf: placeKey });
+const bytes = build(rows, { meta, keyOf: placeKey, scoreOf: placeScore });
 const name = `places-${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}.bin`;
 const { url, ...info } = pointer;
 console.log(`${rows.length} rows from ${url.split("/").pop()}`);

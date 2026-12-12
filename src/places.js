@@ -3,11 +3,13 @@
 // on it: how names are normalised and keyed, and what each column means.
 //
 // Each place is a line, keyed by its name, tab-separated:
-//   osm  name  kind  context  w,s,e,n  qrankBucket  populationBucket  wikidata  display
+//   osm  name  kind  context  w,s,width,height  qrankBucket  populationBucket  wikidata  display
 // osm is "r123" for a place with an OSM boundary relation, "w789" for a park,
 // ski area or campus drawn as one way, or "n456" for a city or town that OSM
 // only has as a point; its box is then approximate. (The OSM type's first
-// letter and the id: the boundary file's ids too.) wikidata is its Wikidata
+// letter and the id: the boundary file's ids too.) Its box is its west and
+// south edges and its width and height, in degrees to 3 decimals (smaller
+// than the east and north edges). wikidata is its Wikidata
 // item ("Q64"), where it has one. display is the name to show when it isn't
 // the line's: on a line under a place's local name, its English name
 // ("München" shows as "Munich (München)"). Empty columns at the end are left
@@ -38,8 +40,21 @@ export function normalize(s) {
 /** A line's key in the index, its name: the index doesn't store it twice. */
 export const placeKey = (line) => line.split("\t", 2)[1];
 
+/**
+ * A line's score in the index, for ranking: how well known it is (the
+ * qrank and population buckets). The index doesn't store it either. The
+ * app's search scores by the same buckets.
+ */
+export function placeScore(line) {
+  const c = line.split("\t", 7);
+  return Number(c[5]) * 10 + Number(c[6]) * 3;
+}
+
+const round3 = (x) => Math.round(x * 1e3) / 1e3;
+
 /** A line as { osm, name, kind, context, bbox: [w, s, e, n], q, p, wikidata, display } ("" where none). */
 export function parsePlace(line) {
-  const [id, name, kind, context, bbox, q, p, wikidata = "", display = ""] = line.split("\t");
-  return { osm: id, name, kind: KINDS[Number(kind)] || "", context, bbox: bbox.split(",").map(Number), q: Number(q), p: Number(p), wikidata, display };
+  const [id, name, kind, context, box, q, p, wikidata = "", display = ""] = line.split("\t");
+  const [w, s, width, height] = box.split(",").map(Number);
+  return { osm: id, name, kind: KINDS[Number(kind)] || "", context, bbox: [w, s, round3(w + width), round3(s + height)], q: Number(q), p: Number(p), wikidata, display };
 }
