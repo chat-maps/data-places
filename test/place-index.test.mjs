@@ -7,16 +7,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { build } from "../src/prefixshards/build.js";
-import { placeLine, indexLines, exportPlaces, buildIndex } from "../tools/place-index.mjs";
-import { PLACE_FORMAT, openPlaces, parsePlace, placeKey, placeScore } from "../src/places.js";
+import { placeLine, indexLines, exportPlaces, buildIndex, onePerItem } from "../tools/place-index.mjs";
+import { PLACE_FORMAT, normalize, openPlaces, parsePlace, placeKey, placeScore } from "../src/places.js";
 
 const row = (o) => ({ name_en: null, kind: "city", town: null, region: "Bavaria", country: "Germany", w: 11.36, s: 48.06, e: 11.72, n: 48.25, qrank: 1e6, population: 1.5e6, wikidata: null, ...o });
 
 test("a line has its Wikidata item and display name at the end; empty ones are left off", () => {
   const base = { osm: "r1", name: "Munich", kind: "city", context: "Bavaria, Germany", bbox: [11.36, 48.06, 11.72, 48.25], qrank: 1e6, population: 1.5e6 };
-  assert.equal(placeLine(base), "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12");
-  assert.equal(placeLine({ ...base, wikidata: "Q1726" }), "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12\tQ1726");
-  assert.equal(placeLine({ ...base, name: "München", display: "Munich" }), "r1\tMünchen\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12\t\tMunich");
+  assert.equal(placeLine(base), "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t60\t61");
+  assert.equal(placeLine({ ...base, wikidata: "Q1726" }), "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t60\t61\tQ1726");
+  assert.equal(placeLine({ ...base, name: "München", display: "Munich" }), "r1\tMünchen\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t60\t61\t\tMunich");
 });
 
 test("a line is read with or without the new columns", () => {
@@ -43,7 +43,14 @@ test("a box is stored as its corner, width and height, and read back as its edge
 });
 
 test("a line's score is from its buckets", () => {
-  assert.equal(placeScore("r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12\tQ1726"), 18 * 10 + 12 * 3);
+  // 5 a QRank bucket and 1 a population bucket, in hundreds; then the box's
+  // size: 0.36 × 0.19 square degrees is 10·log₁₀(0.0684) + 60 ≈ 48.
+  assert.equal(placeScore("r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t60\t61\tQ1726"), (60 * 5 + 61) * 100 + 48);
+  // Otherwise equal, the bigger place first.
+  const big = placeScore("r2\tAnna\t10\t\t0,0,0.1,0.1\t0\t0"), small = placeScore("r3\tAnna\t10\t\t0,0,0.01,0.01\t0\t0");
+  assert.ok(big > small && small > 0, `${big} ${small}`);
+  // A point (a box of nothing) is smallest of all.
+  assert.equal(placeScore("n4\tAnna\t10\t\t0,0,0,0\t0\t0"), 0);
 });
 
 test("a place is also listed under its local name, showing its English one", () => {
@@ -119,7 +126,7 @@ test("openPlaces reads the index, its keys and scores worked out from the lines"
 test("openPlaces refuses an index of another line format", async () => {
   const line = placeLine({ osm: "r1", name: "Munich", kind: "city", bbox: [11.36, 48.06, 11.72, 48.25] });
   const file = (meta) => serve(build([{ key: placeKey(line), score: placeScore(line), data: line }], { meta, keyOf: placeKey, scoreOf: placeScore }));
-  await assert.rejects(openPlaces("x", { fetch: file({ source: "osm" }) }), /of no known format; this reader reads places-1/);
+  await assert.rejects(openPlaces("x", { fetch: file({ source: "osm" }) }), /of no known format; this reader reads places-2/);
   await assert.rejects(openPlaces("x", { fetch: file({ format: "places-0" }) }), /is format places-0/);
 });
 
@@ -127,8 +134,41 @@ test("the line format is PLACE_FORMAT's: a change here needs PLACE_FORMAT bumped
   // If this fails, the columns, placeKey or placeScore changed, and files
   // already published would be misread: bump PLACE_FORMAT, then update this.
   const line = placeLine({ osm: "r1", name: "Munich", kind: "city", context: "Bavaria, Germany", bbox: [11.36, 48.06, 11.72, 48.25], qrank: 1e6, population: 1.5e6, wikidata: "Q1726", display: "Munich" });
-  assert.equal(PLACE_FORMAT, "places-1");
-  assert.equal(line, "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12\tQ1726\tMunich");
-  assert.deepEqual([placeKey(line), placeScore(line)], ["Munich", 216]);
-  assert.deepEqual(parsePlace(line), { osm: "r1", name: "Munich", kind: "city", context: "Bavaria, Germany", bbox: [11.36, 48.06, 11.72, 48.25], q: 18, p: 12, wikidata: "Q1726", display: "Munich" });
+  assert.equal(PLACE_FORMAT, "places-2");
+  assert.equal(line, "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t60\t61\tQ1726\tMunich");
+  assert.deepEqual([placeKey(line), placeScore(line)], ["Munich", 36148]);
+  assert.deepEqual(parsePlace(line), { osm: "r1", name: "Munich", kind: "city", context: "Bavaria, Germany", bbox: [11.36, 48.06, 11.72, 48.25], q: 60, p: 61, wikidata: "Q1726", display: "Munich" });
+  assert.equal(normalize("Wrocław, Łódź — Straße"), "wroclaw lodz strasse");
+});
+
+test("a place has one line per key: of names that normalise the same, its main one", () => {
+  const lines = indexLines([
+    row({ osm: "r1", name: "Krakow" }),
+    row({ osm: "r1", name: "Kraków", alias: true }),
+    row({ osm: "r1", name: "Krakau", alias: true }),
+    // Another place of that name keeps its own.
+    row({ osm: "r2", name: "Kraków", alias: true }),
+  ]).map(parsePlace).map((p) => [p.osm, p.name]);
+  assert.deepEqual(lines, [["r1", "Krakow"], ["r1", "Krakau"], ["r2", "Kraków"]]);
+});
+
+test("one place per Wikidata item: the town, not the district drawn around it", async () => {
+  const db = await (await DuckDBInstance.create(":memory:")).connect();
+  const run = (s) => db.run(s);
+  await run(`CREATE TABLE out (osm VARCHAR, name VARCHAR, name_en VARCHAR, kind VARCHAR, region VARCHAR, country VARCHAR, population BIGINT, qrank BIGINT, w DOUBLE, s DOUBLE, e DOUBLE, n DOUBLE, town VARCHAR, wikidata VARCHAR, alias BOOLEAN)`);
+  await run(`INSERT INTO out VALUES
+    ('r2768921', 'Kraków', 'Krakow', 'district', NULL, 'Poland', 800000, 9e5, 19.79, 49.96, 20.21, 50.12, NULL, 'Q31487', false),
+    ('r2768922', 'Kraków', 'Krakow', 'city', 'Lesser Poland Voivodeship', 'Poland', 800000, 9e5, 19.79, 49.96, 20.21, 50.12, NULL, 'Q31487', false),
+    ('r9', 'Gmina Kłodzko', NULL, 'localadmin', 'Lower Silesia', 'Poland', 18000, 100, 16.4, 50.3, 16.8, 50.5, NULL, 'Q1', false),
+    ('r8', 'Kłodzko', NULL, 'town', 'Lower Silesia', 'Poland', 26000, 100, 16.6, 50.4, 16.7, 50.5, NULL, 'Q1', false),
+    ('r7', 'Elsewhere', NULL, 'town', NULL, NULL, 1, 1, 0, 0, 1, 1, NULL, NULL, false)`);
+  await onePerItem(run);
+  const rows = (await (await db.run(`SELECT osm, name, kind, alias FROM out ORDER BY osm, alias, name`)).getRowObjects()).map((r) => [r.osm, r.name, r.kind, r.alias]);
+  assert.deepEqual(rows, [
+    ["r2768922", "Kraków", "city", false],
+    ["r7", "Elsewhere", "town", false],
+    // The municipality's name, as the town's other name.
+    ["r8", "Kłodzko", "town", false],
+    ["r8", "Gmina Kłodzko", "town", true],
+  ]);
 });

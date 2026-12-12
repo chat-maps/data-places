@@ -49,7 +49,7 @@ import { chmodSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync }
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { closeGaps, readRelations } from "./osm-relations.mjs";
-import { indexLines, buildIndex, writeIndex, exportPlaces } from "./place-index.mjs";
+import { indexLines, buildIndex, writeIndex, exportPlaces, onePerItem } from "./place-index.mjs";
 import { writeBoundaries } from "./boundaries.mjs";
 import { insertParts } from "./place-parts.mjs";
 import { upload } from "./upload.mjs";
@@ -523,6 +523,8 @@ mkdirSync(boundariesDir, { recursive: true });
 await writeBoundaries({ run, all, step, outDir: boundariesDir });
 // Parts of places, from the boundary file's tables: what they are and where.
 await insertParts({ run });
+// One place per Wikidata item (Kraków the city, not the district around it too).
+await onePerItem(run);
 
 // Every place, a row each, for anyone who wants them all (published beside the index).
 mkdirSync(outDir, { recursive: true });

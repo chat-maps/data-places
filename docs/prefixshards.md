@@ -83,8 +83,10 @@ const { records, complete } = await index.lookup("kitch");
 records[0].text; // "Kitchener\tOntario, Canada"
 ```
 
-Keys are compared normalized: decomposed, lowercased, accents and anything
-but letters and digits dropped ("St. Albert" → "stalbert"). A row whose key
+Keys are compared normalized: decomposed, lowercased, accents dropped,
+letters that are letters of their own folded (ł→l, ø→o, ß→ss, ı→i, æ→ae…),
+and anything but letters and digits dropped ("St. Albert" → "stalbert",
+"Łódź" → "lodz"). A row whose key
 has no letters or digits left would match every query, so it's left out
 (`index.info.dropped` counts them). `score` is a
 non-negative integer, higher first. `data` is text without line breaks.
