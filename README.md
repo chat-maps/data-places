@@ -5,24 +5,25 @@
 ## Use
 
 ```js
-import { searchPlaces, boundaryOf, parentsOf, neighboursOf } from "data-places";
+import { searchPlaces, placeOf, boundaryOf, parentsOf, neighboursOf } from "data-places";
 
 const places = await searchPlaces("waterl", { near: [-80.5, 43.5] });
 // [{ osm: "r2062154", name: "Waterloo", kind: "city", context: "Ontario, Canada", bbox: [w, s, e, n], ... }, ...]
+await placeOf("Q200166"); // by Wikidata item or OSM id ("r2062153"): Kitchener, as searchPlaces gives it, or null
 const outline = await boundaryOf(places[0].osm); // a GeoJSON Feature, or null for a place known only as a point
 await neighboursOf("r2062153"); // Kitchener's: [{ osm: "r2062152", name: "Cambridge", kind, bbox, centre }, ...]
 ```
 
 `parentsOf`, `childrenOf` and `neighboursOf` read only the place's own feature: each related place comes as a summary (`osm`, `name`, `kind`, `bbox`, and `centre`, the point furthest inside it, for a label). Ask `boundaryOf(summary.osm)` for its outline.
 
-The package exports `searchPlaces`, `boundaryOf`, `parentsOf`, `neighboursOf`, `childrenOf`, `normalize` (how a query and a name are compared), `KINDS`, `REGION_ABBR`, and the data's addresses `PLACES` and `BOUNDARIES`. Everything else is internal.
+The package exports `searchPlaces`, `placeOf`, `boundaryOf`, `parentsOf`, `neighboursOf`, `childrenOf`, `normalize` (how a query and a name are compared), `KINDS`, `REGION_ABBR`, and the data's addresses `PLACES` and `BOUNDARIES`. Everything else is internal.
 
 ## What's here
 
 - **`tools/build-places-osm.mjs`:** the build. It reads the filtered planet extract, writes the place index (`tools/place-index.mjs`, `tools/place-names.mjs`) and the boundary file (`tools/boundaries.mjs`, `tools/place-parts.mjs`, `tools/osm-relations.mjs`), and uses DuckDB as its working database. Its header says what counts as a place.
 - **`tools/relayout-place-index.mjs`:** rebuilds the published index from its own lines with the current settings. Use it for a layout or meta change that needs no OSM build. It can't change the line format itself.
 - **`src/places.js`:** the index's line format (`KINDS`, `normalize`, `placeKey`, `placeScore`, `parsePlace`), its id `PLACE_FORMAT`, `openPlaces` to read an index file, and `PLACES`, the pointer's address.
-- **`src/search.js`:** `searchPlaces(query, { limit, near, within, adjust, filter })`, search as you type over the published index: names matched by their start, narrowed by words of context ("waterloo ontario", "victoria bc"), ranked by QRank and population, whole names typed, and nearness. `adjust` lets an application add its own ranking, and `filter` keep only the places it wants (kinds, countries…), before the limit.
+- **`src/search.js`:** `placeOf(id)`, a place by its OSM id or Wikidata item, from the id file; and `searchPlaces(query, { limit, near, within, adjust, filter })`, search as you type over the published index: names matched by their start, narrowed by words of context ("waterloo ontario", "victoria bc"), ranked by QRank and population, whole names typed, and nearness. `adjust` lets an application add its own ranking, and `filter` keep only the places it wants (kinds, countries…), before the limit.
 - **`src/boundaries.js`:** places' outlines from the published boundary file: `boundaryOf(osm)` (a GeoJSON Feature, its lists and tags parsed), and `parentsOf(osm)`, `neighboursOf(osm)` and `childrenOf(osm)` (summaries of the places, from its feature), a range request or two each; `BOUNDARIES`, the pointer's address.
 - **`src/prefixshards/`:** the index's file format: prefix search in one static file, read with HTTP range requests. See [docs/prefixshards.md](docs/prefixshards.md), and [docs/format.md](docs/format.md) for the file format. It was chat-maps/prefixshards until it moved here.
 - **`src/fgb.js`:** a small FlatGeobuf reader for one feature at a time, by byte range.
@@ -47,7 +48,7 @@ node tools/build-places-osm.mjs --cache DIR --no-upload
 
 The **Place index** workflow (run by hand) builds both files on a GitHub arm runner, then publishes them to the chat-maps R2 bucket:
 
-1. **Place index:** the index file goes to `site/places/places-<hash>.bin`, then the pointer `site/places/latest.json` (`{ url, source, timestamp }`). Writing the pointer switches the site. Every place as a table goes to `site/places/places.tsv.gz`, replacing the last build's.
+1. **Place index:** the index file goes to `site/places/places-<hash>.bin` and the id file to `site/places/ids-<hash>.bin`, then the pointer `site/places/latest.json` (`{ url, ids, source, timestamp }`). Writing the pointer switches the site. Every place as a table goes to `site/places/places.tsv.gz`, replacing the last build's.
 2. **Boundary file:** unless you untick it, `boundaries-<hash>.fgb` and `.idx` go to `site/boundaries/`, then the pointer `boundaries.json`. Builds older than the previous one are deleted.
 
 A local build can publish without the runner: `node tools/publish-boundaries.mjs` uploads the boundary file in parts through the site's upload proxy (`tools/upload.mjs`), then the **Boundary file** workflow joins and publishes them. A local index build without `--no-upload` uploads the index and its pointer the same way.
@@ -72,7 +73,9 @@ The index is one [prefixshards](docs/prefixshards.md) file. Each place is a line
 
 Neither the key nor the line's score is stored: both are worked out from the line (`placeKey` and `placeScore` in `src/places.js`). The score is 100 × (5·`qrankBucket` + `populationBucket`), plus 0–99 for the box's size (10·log₁₀ of its area in square degrees, + 60), which breaks ties in favour of bigger places. Open an index with `openPlaces(url)`, which supplies both.
 
-The file's meta (prefixshards' `index.meta`) is:
+**The id file** is another prefixshards file, of lines `<id>\t<place line>`, keyed by the id: each place's line under its OSM id (`r2062153`) and again under its Wikidata item (`Q200166`), if it has one. Wikidata items are one place each, as in the index. Its format is `IDS_FORMAT` (`place-ids-1`); `placeOf` reads it.
+
+The index file's meta (prefixshards' `index.meta`) is:
 
 | Field | |
 |---|---|

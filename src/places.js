@@ -28,7 +28,17 @@ import { fold } from "./prefixshards/normalize.js";
  */
 export const PLACE_FORMAT = "places-1";
 
-/** The pointer to the current place index ({ url, source, timestamp }), which the Place index workflow writes. */
+/**
+ * The id file's format: a prefixshards file of lines "<id>\t<place line>",
+ * keyed by the id, a line for each place under its OSM id ("r123") and
+ * another under its Wikidata item ("Q64"), if it has one.
+ */
+export const IDS_FORMAT = "place-ids-1";
+
+/** An id-file line's key, its id. */
+export const idKey = (line) => line.split("\t", 1)[0];
+
+/** The pointer to the current place index ({ url, ids, source, timestamp }: ids, the id file's), which the Place index workflow writes. */
 export const PLACES = "https://files.furfle.com/site/places/latest.json";
 
 // Index into this list is the "kind" column.
@@ -69,6 +79,18 @@ export async function openPlaces(url, { fetch = globalThis.fetch, initialBytes }
   const index = await open(url, { fetch, initialBytes, keyOf: placeKey, scoreOf: placeScore });
   const format = index.meta?.format;
   if (format !== PLACE_FORMAT) throw new Error(`place index: ${url} is ${format ? `format ${format}` : "of no known format"}; this reader reads ${PLACE_FORMAT}`);
+  return index;
+}
+
+/**
+ * Open a place id file (the pointer's ids) for lookups. One request.
+ * @param {string} url
+ * @param {{fetch?: typeof fetch}} [opts]
+ */
+export async function openPlaceIds(url, { fetch = globalThis.fetch } = {}) {
+  const index = await open(url, { fetch, keyOf: idKey, scoreOf: () => 0 });
+  const format = index.meta?.format;
+  if (format !== IDS_FORMAT) throw new Error(`place ids: ${url} is ${format ? `format ${format}` : "of no known format"}; this reader reads ${IDS_FORMAT}`);
   return index;
 }
 

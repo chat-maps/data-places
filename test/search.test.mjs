@@ -4,8 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "../src/prefixshards/build.js";
-import { PLACE_FORMAT, PLACES, placeKey, placeScore } from "../src/places.js";
-import { searchPlaces } from "../src/search.js";
+import { PLACE_FORMAT, IDS_FORMAT, PLACES, idKey, placeKey, placeScore } from "../src/places.js";
+import { searchPlaces, placeOf } from "../src/search.js";
+import { execFileSync } from "node:child_process";
 import { liveIndexFetch } from "./live-index.mjs";
 
 // An index line (src/places.js): its box as w,s,width,height.
@@ -29,16 +30,44 @@ const FAKE = [
   line("r30", "München", 8, "Bavaria, Germany", [11.36, 48.06, 11.72, 48.25], 60, 60) + "\tQ1726\tMunich",
 ];
 const FAKE_INDEX = build(FAKE, { meta: { format: PLACE_FORMAT }, keyOf: placeKey, scoreOf: placeScore });
+// The id file: each place under its id and Wikidata item (tools/place-index.mjs idLines).
+const FAKE_IDS = build(
+  [...new Map(FAKE.filter((l) => !l.split("\t")[8]).map((l) => [l.split("\t")[0], l])).values()].flatMap((l) => {
+    const [osm, , , , , , , q] = l.split("\t");
+    return [`${osm}\t${l}`, ...(q ? [`${q}\t${l}`] : [])];
+  }),
+  { meta: { format: IDS_FORMAT }, keyOf: idKey, scoreOf: () => 0 },
+);
 let fetched = [];
-// Serves the pointer at any *.json URL and the index file by range.
+// Serves the pointer at any *.json URL (old.json: one from before id files), and the files by range.
 const fakeFetch = async (url, init) => {
   fetched.push(url);
-  if (url.endsWith(".json")) return new Response(JSON.stringify({ url: "fake.bin" }));
+  if (url.endsWith("old.json")) return new Response(JSON.stringify({ url: "fake.bin" }));
+  if (url.endsWith(".json")) return new Response(JSON.stringify({ url: "fake.bin", ids: "ids.bin" }));
   const [a, b] = init.headers.Range.slice(6).split("-").map(Number);
-  return new Response(FAKE_INDEX.slice(a, b + 1), { status: 206 });
+  return new Response((url === "ids.bin" ? FAKE_IDS : FAKE_INDEX).slice(a, b + 1), { status: 206 });
 };
 const search = (q, opts = {}) => searchPlaces(q, { fetch: fakeFetch, index: `fake${Math.random()}.json`, ...opts });
 const ids = async (q, opts) => (await search(q, opts)).map((p) => p.osm);
+
+test("placeOf: a place by its OSM id or Wikidata item", async () => {
+  const opts = { fetch: fakeFetch, index: `fake${Math.random()}.json` };
+  const munich = await placeOf("Q1726", opts);
+  assert.deepEqual([munich.osm, munich.name, munich.context, munich.wikidata], ["r30", "Munich", "Bavaria, Germany", "Q1726"]);
+  assert.deepEqual(await placeOf("r30", opts), munich);
+  assert.equal((await placeOf("q1726", opts)).osm, "r30");
+  assert.equal((await placeOf("n12", opts)).context, "Texas, United States");
+  // Not r10's neighbours by id (r1, r11), nor what isn't an id.
+  assert.equal((await placeOf("r1", opts)).name, "Waterloo");
+  assert.equal(await placeOf("r9", opts), null);
+  assert.equal(await placeOf("Q9", opts), null);
+  assert.equal(await placeOf("Waterloo", opts), null);
+  assert.equal(await placeOf("", opts), null);
+});
+
+test("placeOf: a pointer from before id files is an error, not 'no such place'", async () => {
+  await assert.rejects(placeOf("r1", { fetch: fakeFetch, index: `fake${Math.random()}old.json` }), /names no id file/);
+});
 
 test("prefix search, ranked by QRank", async () => {
   assert.deepEqual(await ids("wat"), ["r2", "r1", "r3"]);
@@ -199,4 +228,11 @@ test("live: ski areas, universities and parks are places", async () => {
 
 test("the pointer's address", () => {
   assert.equal(PLACES, "https://files.furfle.com/site/places/latest.json");
+});
+
+test("live: placeOf by Wikidata item and OSM id", { skip: !JSON.parse(execFileSync("curl", ["-sSf", "-H", "Cache-Control: no-cache", PLACES], { encoding: "utf8" })).ids && "the published index has no id file yet" }, async () => {
+  const kitchener = await placeOf("Q200166");
+  assert.deepEqual([kitchener.osm, kitchener.name, kitchener.context], ["r2062153", "Kitchener", "Ontario, Canada"]);
+  assert.equal((await placeOf("r2062153")).wikidata, "Q200166");
+  assert.match((await placeOf("Q1748")).osm, /^n/, "Copenhagen, known only as a point");
 });

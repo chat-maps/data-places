@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { build } from "../src/prefixshards/build.js";
 import { normalize as keyForm } from "../src/prefixshards/normalize.js";
-import { KINDS, PLACE_FORMAT, normalize, placeKey, placeScore } from "../src/places.js";
+import { KINDS, PLACE_FORMAT, IDS_FORMAT, idKey, normalize, placeKey, placeScore } from "../src/places.js";
 import { shortNameLines } from "./place-names.mjs";
 import { PUBLIC, upload } from "./upload.mjs";
 
@@ -167,23 +167,58 @@ export function buildIndex(lines, info) {
 }
 
 /**
- * Write the index file into outDir, with places.json beside it (the pointer
- * to it once published); with upload, also put it in the bucket, then the
- * pointer (site/places/latest.json), which switches the site to it.
+ * The id file's lines for the build's place rows: each place's line
+ * (rowLine) under its OSM id, and again under its Wikidata item if it has
+ * one (one place per item: onePerItem). Other names' rows (alias) aren't
+ * places of their own.
  */
-export function writeIndex({ bytes, name }, outDir, info, { upload: send = true } = {}) {
+export function idLines(rows) {
+  const lines = [];
+  const have = new Set();
+  for (const r of rows) {
+    if (r.alias || have.has(r.osm)) continue;
+    have.add(r.osm);
+    const line = rowLine(r);
+    lines.push(`${r.osm}\t${line}`);
+    if (r.wikidata) lines.push(`${r.wikidata}\t${line}`);
+  }
+  return lines;
+}
+
+/**
+ * The id file for these lines (idLines).
+ * @param {string[]} lines
+ * @param {{source: string, timestamp: string}} info  stored in the file
+ * @returns {{bytes: Uint8Array, name: string}}  name: ids-<hash>.bin
+ */
+export function buildIds(lines, info) {
+  const bytes = build(lines, { meta: { ...info, format: IDS_FORMAT, lines: lines.length }, keyOf: idKey, scoreOf: () => 0 });
+  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+  return { bytes, name: `ids-${hash}.bin` };
+}
+
+/**
+ * Write the index file and the id file into outDir, with places.json beside
+ * them (the pointer to them once published); with upload, also put them in
+ * the bucket, then the pointer (site/places/latest.json), which switches the
+ * site to them.
+ */
+export function writeIndex({ bytes, name }, outDir, info, { upload: send = true, ids } = {}) {
   mkdirSync(outDir, { recursive: true });
-  const file = join(outDir, name);
-  writeFileSync(file, bytes);
-  console.log(`${file}: ${(bytes.length / 1e6).toFixed(1)} MB`);
-  // The pointer to it once published, also beside it, for publishing it
-  // another way (the Place index workflow uploads with the bucket's keys).
-  const key = `site/places/${name}`;
-  const json = JSON.stringify({ url: `${PUBLIC}/${key}`, ...info }, null, 2) + "\n";
+  const files = [[name, bytes], ...(ids ? [[ids.name, ids.bytes]] : [])].map(([n, b]) => {
+    const file = join(outDir, n);
+    writeFileSync(file, b);
+    console.log(`${file}: ${(b.length / 1e6).toFixed(1)} MB`);
+    return [file, `site/places/${n}`];
+  });
+  // The pointer to them once published, also beside them, for publishing
+  // them another way (the Place index workflow uploads with the bucket's keys).
+  const [[file, key], idsAt] = files;
+  const json = JSON.stringify({ url: `${PUBLIC}/${key}`, ...(idsAt ? { ids: `${PUBLIC}/${idsAt[1]}` } : {}), ...info }, null, 2) + "\n";
   writeFileSync(join(outDir, "places.json"), json);
   if (!send) return file;
-  upload(file, key, "application/octet-stream");
+  for (const [f, k] of files) upload(f, k, "application/octet-stream");
   upload(join(outDir, "places.json"), "site/places/latest.json", "application/json");
-  console.log(`uploaded ${PUBLIC}/${key}; site/places/latest.json points at it`);
+  console.log(`uploaded ${files.map(([, k]) => `${PUBLIC}/${k}`).join(" and ")}; site/places/latest.json points at them`);
   return file;
 }

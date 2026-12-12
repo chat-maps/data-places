@@ -1,10 +1,11 @@
 // Place search as you type, over the published place index.
 //
-//   import { searchPlaces } from "data-places/search";
+//   import { searchPlaces, placeOf } from "data-places";
 //   await searchPlaces("waterl", { near: [-80.5, 43.5] });
 //   // [{ osm: "r2062154", name: "Waterloo", kind: "city", context: "Ontario, Canada", bbox, q, p, ... }, ...]
+//   await placeOf("Q200166"); // Kitchener, as searchPlaces gives it
 
-import { PLACES, normalize, parsePlace, openPlaces } from "./places.js";
+import { PLACES, normalize, parsePlace, openPlaces, openPlaceIds } from "./places.js";
 
 // Without spaces: "St. Albert", "st albert" and "stalbert" are one name, as
 // in the index.
@@ -121,23 +122,72 @@ export async function searchPlaces(query, { limit = 8, near, within, adjust, fil
 // ("Munich"), and the name it was found by (matched: "München").
 const shown = (p) => (p.display ? { ...p, name: p.display, matched: p.name } : p);
 
-// Per fetch function, then per pointer URL.
+// Per fetch function, then per pointer URL: the pointer, and its files opened.
 const indexCache = new WeakMap();
 
-function loadIndex(url, fetchFn) {
+function cached(fetchFn, key, make) {
   if (!indexCache.has(fetchFn)) indexCache.set(fetchFn, new Map());
-  const indexes = indexCache.get(fetchFn);
-  if (!indexes.has(url)) {
-    // (Not from the browser's cache: a new build may be out.)
-    const p = Promise.resolve(fetchFn(url, { cache: "no-cache" }))
-      .then((res) => {
-        if (res.status === 404) return null; // no index: no places
-        if (!res.ok) throw new Error(`place index: HTTP ${res.status} for ${url}`);
-        return res.json();
-      })
-      .then((info) => info && openPlaces(info.url, { fetch: fetchFn }));
-    p.catch(() => indexes.delete(url));
-    indexes.set(url, p);
+  const m = indexCache.get(fetchFn);
+  if (!m.has(key)) {
+    const p = make();
+    p.catch(() => m.delete(key)); // try again next time
+    m.set(key, p);
   }
-  return indexes.get(url);
+  return m.get(key);
+}
+
+// The pointer ({ url, ids, ... }), or null if there's none.
+function loadPointer(url, fetchFn) {
+  return cached(fetchFn, url, () =>
+    // (Not from the browser's cache: a new build may be out.)
+    Promise.resolve(fetchFn(url, { cache: "no-cache" })).then((res) => {
+      if (res.status === 404) return null; // no index: no places
+      if (!res.ok) throw new Error(`place index: HTTP ${res.status} for ${url}`);
+      return res.json();
+    }),
+  );
+}
+
+function loadIndex(url, fetchFn) {
+  return cached(fetchFn, `${url} index`, async () => {
+    const info = await loadPointer(url, fetchFn);
+    return info && openPlaces(info.url, { fetch: fetchFn });
+  });
+}
+
+function loadIds(url, fetchFn) {
+  return cached(fetchFn, `${url} ids`, async () => {
+    const info = await loadPointer(url, fetchFn);
+    if (info && !info.ids) throw new Error(`place index: ${url} names no id file (a build from before there was one)`);
+    return info && openPlaceIds(info.ids, { fetch: fetchFn });
+  });
+}
+
+// What an id looks like: an OSM id ("r123", "w456", "n789") or a Wikidata item ("Q64").
+const ID = /^([nwr]\d+|Q\d+)$/i;
+
+/**
+ * A place by its id: its OSM id, as searchPlaces and the boundary file give
+ * it ("r2062153"), or its Wikidata item ("Q200166"). One read of the id file
+ * (after the pointer and the file's table of contents, once).
+ *
+ * A Wikidata item that OSM draws more than once (a city and the district
+ * around it) is one place: the one the place index keeps.
+ *
+ * @param {string} id
+ * @param {object} [opts]
+ * @param {typeof fetch} [opts.fetch]
+ * @param {string} [opts.index]  URL of the pointer (default PLACES)
+ * @returns {Promise<object|null>}  the place, as searchPlaces gives it, or
+ *   null if the index hasn't got it. Throws when the files can't be read.
+ */
+export async function placeOf(id, { fetch: fetchFn = globalThis.fetch, index = PLACES } = {}) {
+  const want = String(id ?? "").trim();
+  if (!ID.test(want)) return null;
+  const ids = await loadIds(index, fetchFn);
+  if (!ids) return null;
+  const key = normalize(want).replace(/ /g, "");
+  const { records } = await ids.lookup(key);
+  const r = records.find((x) => x.key === key);
+  return r ? shown(parsePlace(r.text.slice(r.text.indexOf("\t") + 1))) : null;
 }

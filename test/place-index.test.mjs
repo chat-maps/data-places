@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { build } from "../src/prefixshards/build.js";
-import { placeLine, indexLines, exportPlaces, buildIndex, onePerItem } from "../tools/place-index.mjs";
-import { PLACE_FORMAT, normalize, openPlaces, parsePlace, placeKey, placeScore } from "../src/places.js";
+import { placeLine, indexLines, idLines, buildIds, writeIndex, exportPlaces, buildIndex, onePerItem } from "../tools/place-index.mjs";
+import { PLACE_FORMAT, IDS_FORMAT, normalize, openPlaces, openPlaceIds, parsePlace, placeKey, placeScore } from "../src/places.js";
 
 const row = (o) => ({ name_en: null, kind: "city", town: null, region: "Bavaria", country: "Germany", w: 11.36, s: 48.06, e: 11.72, n: 48.25, qrank: 1e6, population: 1.5e6, wikidata: null, ...o });
 
@@ -121,6 +121,31 @@ test("openPlaces reads the index, its keys and scores worked out from the lines"
   const { built, ...meta } = index.meta;
   assert.deepEqual(meta, { format: PLACE_FORMAT, source: "test", timestamp: "2026-11-30T00:59:59Z", lines: 4, places: 3, commit: process.env.GITHUB_SHA || null });
   assert.ok(!Number.isNaN(Date.parse(built)));
+});
+
+test("the id file: each place's line under its OSM id and its Wikidata item; not other names' rows", async () => {
+  const rows = [
+    row({ osm: "r1", name: "München", name_en: "Munich", wikidata: "Q1726" }),
+    row({ osm: "r1", name: "Monaco di Baviera", alias: true, wikidata: "Q1726" }),
+    row({ osm: "n2", name: "Garching", wikidata: null }),
+  ];
+  const lines = idLines(rows);
+  assert.deepEqual(lines.map((l) => l.split("\t").slice(0, 3)), [["r1", "r1", "Munich"], ["Q1726", "r1", "Munich"], ["n2", "n2", "Garching"]]);
+  const { bytes, name } = buildIds(lines, { source: "test", timestamp: "2026-12-12T00:00:00Z" });
+  assert.match(name, /^ids-[0-9a-f]{12}\.bin$/);
+  const ids = await openPlaceIds("x", { fetch: serve(bytes) });
+  assert.equal(ids.meta.format, IDS_FORMAT);
+  assert.deepEqual((await ids.lookup("q1726")).records.map((r) => r.key), ["q1726"]);
+  // The pointer names both files.
+  const dir = mkdtempSync(join(tmpdir(), "ids-"));
+  try {
+    writeIndex({ bytes: new Uint8Array(1), name: "places-abc.bin" }, dir, { source: "test" }, { upload: false, ids: { bytes, name } });
+    const pointer = JSON.parse(readFileSync(join(dir, "places.json"), "utf8"));
+    assert.deepEqual(pointer, { url: "https://files.furfle.com/site/places/places-abc.bin", ids: `https://files.furfle.com/site/places/${name}`, source: "test" });
+    assert.deepEqual(readFileSync(join(dir, name)), Buffer.from(bytes));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("openPlaces refuses an index of another line format", async () => {
