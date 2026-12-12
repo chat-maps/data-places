@@ -22,7 +22,8 @@ for ext in fgb idx; do
   name=$(jq -r ".$ext" "$dir/boundaries.json")
   file="$dir/$name"
   [ -f "$file" ] || file="$dir/boundaries.$ext"
-  s3 cp "$file" "$site/$name" --content-type application/octet-stream
+  # Named by the build's hash, so never changes: browsers and Cloudflare may keep it for good.
+  s3 cp "$file" "$site/$name" --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
   echo "uploaded $name"
 done
 s3 cp "$dir/boundaries.json" "$site/boundaries.json" --content-type application/json --cache-control no-cache
