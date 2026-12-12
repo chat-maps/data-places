@@ -110,6 +110,7 @@ async function search() {
         el("strong", { textContent: p.name }), " ", el("span", { className: "kind", textContent: p.kind }),
         p.matched ? ` (${p.matched})` : null, el("br"), el("span", { className: "context", textContent: p.context }));
       li.dataset.osm = p.osm;
+      found.set(p.osm, p);
       li.onclick = () => go(p.osm);
       li.onmouseenter = () => hover.show(p.bbox);
       li.onmouseleave = () => hover.clear();
@@ -119,6 +120,10 @@ async function search() {
     $("results").replaceChildren(el("li", { className: "error", textContent: err.message }));
   }
 }
+
+// The places search has given, by id: for a place with no outline (a city
+// OSM has only as a point), where to go and what to call it.
+const found = new Map();
 
 // A place shown is in the address, so it can be linked to.
 const go = (id) => (location.hash === `#${id}` ? show(id) : (location.hash = id));
@@ -139,7 +144,26 @@ async function show(id) {
     return;
   }
   if (!f) {
-    panel.replaceChildren(el("p", { className: "hint", textContent: `${id}: no outline. ${/^n/.test(id) ? "OSM has this place only as a point." : "Nothing by that id in the boundary file."}` }));
+    await loaded;
+    map.getSource("outline").setData(empty);
+    label.remove();
+    const s = found.get(id);
+    if (!s) {
+      panel.replaceChildren(el("p", { className: "hint", textContent: `${id}: no outline. ${/^n/.test(id) ? "OSM has this place only as a point." : "Nothing by that id in the boundary file."}` }));
+      return;
+    }
+    // Known from search: go there, and label it, so the next search is
+    // near it too.
+    const [w, so, e, n] = s.bbox;
+    label.getElement().textContent = s.name;
+    label.setLngLat([(w + e) / 2, (so + n) / 2]).addTo(map);
+    map.fitBounds([[w, so], [e, n]], { padding: 30, maxZoom: 11, duration: 800 });
+    panel.replaceChildren(
+      el("h2", { textContent: s.name }),
+      el("p", { className: "note" }, [s.kind, s.context].filter(Boolean).join(" · "), el("br"),
+        el("a", { href: osmLink(s.osm), textContent: s.osm }),
+        s.wikidata ? " · " : null, s.wikidata ? el("a", { href: `https://www.wikidata.org/wiki/${s.wikidata}`, textContent: s.wikidata }) : null),
+      el("p", { className: "hint", textContent: "No outline: OSM has this place only as a point. The map shows its search box, which is approximate." }));
     return;
   }
   const p = f.properties;
