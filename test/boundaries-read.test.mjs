@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { boundaryIndex } from "../tools/boundaries.mjs";
-import { BOUNDARIES, boundaryOf, parentsOf, neighboursOf } from "../src/boundaries.js";
+import { BOUNDARIES, boundaryOf, parentsOf, neighboursOf, childrenOf } from "../src/boundaries.js";
 
 const FIXTURE = new URL("./fixtures/boundaries-sample.fgb", import.meta.url).pathname;
 
@@ -79,6 +79,14 @@ test("neighboursOf: the features of the places next to it", async () => {
   assert.equal(await neighboursOf("n5", opts), null);
 });
 
+test("childrenOf: the features of the places whose nearest parent it is", async () => {
+  const { opts } = fresh();
+  assert.deepEqual((await childrenOf("r3", opts)).map((f) => [f.properties.osm, f.properties.name]), [["r1", "Square"], ["r4", "East"]]);
+  assert.deepEqual((await childrenOf("r8", opts)).map((f) => f.properties.osm), ["r9", "r10"]);
+  assert.deepEqual(await childrenOf("r4", opts), []);
+  assert.equal(await childrenOf("n5", opts), null);
+});
+
 // The same features published as another build (another version, other names).
 function rebuilt(pointer, files, version) {
   const p = { ...pointer, version, fgb: `boundaries-${version}.fgb`, idx: `boundaries-${version}.idx` };
@@ -130,6 +138,11 @@ test("live: Kitchener's outline, parents and neighbours", async () => {
   assert.ok((await parentsOf("r2062153")).includes("r2062151"), "in the Region of Waterloo");
   const near = await neighboursOf("r2062153");
   assert.ok(near.some((n) => n.properties.name === "Waterloo"), near.map((n) => n.properties.name).join(", "));
+});
+
+test("live: Canada's children include its provinces", async () => {
+  const regions = (await childrenOf("r1428125")).filter((f) => f.properties.kind === "region").map((f) => f.properties.name_en || f.properties.name);
+  for (const name of ["Ontario", "Quebec", "British Columbia", "Nunavut"]) assert.ok(regions.includes(name), regions.join(", "));
 });
 
 test("the pointer's address", () => {

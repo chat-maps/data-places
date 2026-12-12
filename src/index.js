@@ -8,5 +8,5 @@
 // Everything else in this package is internal.
 
 export { searchPlaces, REGION_ABBR } from "./search.js";
-export { boundaryOf, parentsOf, neighboursOf, BOUNDARIES } from "./boundaries.js";
+export { boundaryOf, parentsOf, neighboursOf, childrenOf, BOUNDARIES } from "./boundaries.js";
 export { KINDS, PLACES, normalize } from "./places.js";
