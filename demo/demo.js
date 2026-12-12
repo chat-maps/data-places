@@ -20,8 +20,9 @@ async function counted(url, init) {
   return res;
 }
 
-// One call to the library, logged at the bottom with what it cost: newest first.
-async function call(code, run) {
+// One call to the library, logged at the bottom with what it cost: newest
+// first. note(out) says what it found, as a comment after the call.
+async function call(code, run, note) {
   const [r0, b0] = [requests, bytes];
   const t0 = performance.now();
   const out = await run();
@@ -32,7 +33,7 @@ async function call(code, run) {
     el("td", { textContent: n ? String(n) : "0 (already read)" }),
     el("td", { textContent: `${kb.toFixed(1)} KB` }),
     el("td", { textContent: `${ms} ms` }),
-    el("td", { textContent: code })));
+    el("td", {}, code, note ? el("span", { className: "comment", textContent: `  // ${note(out)}` }) : null)));
   while ($("calls").rows.length > 50) $("calls").lastChild.remove();
   return out;
 }
@@ -103,7 +104,8 @@ async function search() {
   const c = map.getCenter().wrap();
   const near = [Number(c.lng.toFixed(2)), Number(c.lat.toFixed(2))];
   try {
-    const places = await call(`await searchPlaces(${JSON.stringify(query)}, { near: [${near}] })`, () => searchPlaces(query, { near, fetch: counted }));
+    const places = await call(`await searchPlaces(${JSON.stringify(query)}, { near: [${near}] })`, () => searchPlaces(query, { near, fetch: counted }),
+      (places) => (places.length ? `${places.length} ${places.length === 1 ? "place" : "places"}: ${places.slice(0, 3).map((p) => p.name).join(", ")}${places.length > 3 ? ", …" : ""}` : "nothing"));
     if (mine !== typed) return;
     $("results").replaceChildren(...places.map((p) => {
       const li = el("li", {},
@@ -140,6 +142,14 @@ const go = (id) => {
 const osmLink = (osm) => `https://www.openstreetmap.org/${{ r: "relation", w: "way", n: "node" }[osm[0]]}/${osm.slice(1)}`;
 let tab = "parents"; // the related list shown, kept from place to place
 
+// A place as the log's comment names it: "Texas, United States".
+function placeNote(f) {
+  if (!f) return "null: no outline";
+  const p = f.properties;
+  const top = p.parents?.at(-1)?.name;
+  return [p.name ?? p.osm, top !== p.name ? top : null].filter(Boolean).join(", ");
+}
+
 async function show(id) {
   if (!id) return;
   hover.clear();
@@ -147,7 +157,7 @@ async function show(id) {
   panel.replaceChildren(el("p", { className: "hint", textContent: `Looking up ${id}…` }));
   let f;
   try {
-    f = await call(`await boundaryOf(${JSON.stringify(id)})`, () => boundaryOf(id, { fetch: counted }));
+    f = await call(`await boundaryOf(${JSON.stringify(id)})`, () => boundaryOf(id, { fetch: counted }), placeNote);
   } catch (err) {
     panel.replaceChildren(el("p", { className: "error", textContent: err.message }));
     return;
