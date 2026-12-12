@@ -1,4 +1,4 @@
-# prefixshards file format (version 3)
+# prefixshards file format (version 1)
 
 How the bytes are laid out, for anyone writing their own reader. For what the
 format is for and how to use the library, see [prefixshards.md](prefixshards.md).
@@ -17,14 +17,12 @@ summaries  blobs, back to back
 shards     blobs, back to back
 ```
 
-The header is `PSHD`, then three little-endian u32s: the version (3), the
+The header is `PSHD`, then three little-endian u32s: the version (1), the
 meta's length, and the contents' length. Nothing stores offsets: each part
 starts where the last one ended, so a blob's offset is the sum of the lengths
 before it.
 
-**Meta** is JSON. The fields that matter for reading are `normalization`
-(how keys were normalized; see below), `k`, and `keyOf` / `scoreOf` (whether
-keys and scores can be left out of rows). The rest are counts, plus `meta`,
+**Meta** is JSON: `k` (the most rows in a summary), some counts, and `meta`,
 the application's own data.
 
 **Contents**, once inflated, is a list of unsigned LEB128 numbers and
@@ -36,21 +34,22 @@ shard count, then each shard's first key, then each one's length
 prefix count, then the prefixes, each one's summary blob, and how many rows it covers
 ```
 
-Key lists are front-coded: for each key, how many characters (UTF-16 units)
-it shares with the previous one, then the rest of it. So `spring` after
+Key lists are front-coded: for each key, how many UTF-8 bytes it shares with
+the previous one, then the rest of its bytes. So `spring` after
 `southtoledobendstatepark` is stored as `2` and `ring`.
 
 ## Rows and blobs
 
-A row is `key \t score \t data`. The key is left empty when `keyOf(data)`
-gives it, and the score when `scoreOf(data)` does. The place index leaves out
-both.
+A row is a line of text. The file doesn't store its key or score: the
+application supplies `keyOf(row)` and `scoreOf(row)`, and the builder and
+reader must use the same ones. Keys are normalized (below) and sorted by
+their UTF-8 bytes.
 
 A blob is raw DEFLATE of text lines: the number of copies (see below), the
-number of rows, each row's field count, then the rows' fields one column at
-a time. Storing all the keys together, then all the scores, and so on,
-compresses better than one line per row. For example, these rows with no
-copies:
+number of rows, each row's field count (its tab-separated parts), then the
+fields one column at a time. Storing every row's first field together, then
+every second field, and so on, compresses better than one line per row. For
+example, these rows with no copies:
 
 ```
 a\t5\tfoo\tbar
@@ -93,13 +92,13 @@ Keys and queries are normalized the same way. Decompose (NFKD), lowercase,
 drop accents, fold a few letters that don't decompose (`ł→l`, `ø→o`,
 `ß→ss`, `æ→ae`, …), then drop anything that isn't a letter or digit. So
 `St. Albert` becomes `stalbert` and `Łódź` becomes `lodz`. The full list is in
-`src/prefixshards/normalize.js`. Changing it changes `normalization`, and
-readers refuse files with a different value.
+`src/prefixshards/normalize.js`. The rules are part of the format: changing
+them means a new version.
 
 ## The place index
 
 `site/places/places-<hash>.bin` is a prefixshards file whose rows are place
 lines (see the [README](../README.md#the-place-index)). `meta.meta.format`
-names the line format (currently `places-2`). Read it with
+names the line format (currently `places-1`). Read it with
 `openPlaces(url)`, which supplies the right `keyOf` and `scoreOf` and checks
 the format.
