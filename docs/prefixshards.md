@@ -8,7 +8,7 @@ server code, no index service.
 
 The file is rows sorted by key, cut into shards of about 64 KB compressed,
 one after another. A table of contents at the start lists each shard's first
-key. Opening the file reads it (the first 96 KB, one request); after that,
+key. Opening the file reads it (the first 32 KB, one request); after that,
 every search is at most one request:
 
 - a prefix whose rows would take more than 256 KB (in the place index that's
@@ -96,7 +96,7 @@ higher first. A row is text without line breaks.
 `build` did: the file can't check. Other options to `build`: `shardBytes`
 (65536), `summaryBytes` (262144), `k` (1000), and `meta` (JSON returned as
 `index.meta`). Other options to `open`: `fetch`, and `initialBytes`
-(98304), the first read, which should cover the contents (if it doesn't,
+(32768), the first read, which should cover the contents (if it doesn't,
 opening takes a second request).
 
 The reader reads only files of its own format version (1); rebuild older

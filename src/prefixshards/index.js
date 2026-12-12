@@ -22,12 +22,12 @@ class Record {
  *   builds would not fit together.
  * @param {object} [opts]
  * @param {typeof fetch} [opts.fetch]
- * @param {number} [opts.initialBytes=98304]  The first request; it usually
+ * @param {number} [opts.initialBytes=32768]  The first request; it usually
  *   holds the whole table of contents (more is read if not).
  * @param {(row: string) => string} opts.keyOf  The build's keyOf.
  * @param {(row: string) => number} opts.scoreOf  The build's scoreOf.
  */
-export async function open(url, { fetch = globalThis.fetch, initialBytes = 98304, keyOf, scoreOf } = {}) {
+export async function open(url, { fetch = globalThis.fetch, initialBytes = 32768, keyOf, scoreOf } = {}) {
   if (typeof keyOf !== "function" || typeof scoreOf !== "function") throw new Error("prefixshards: open needs the build's keyOf and scoreOf");
   const index = new Index(url, fetch);
   const head = await index.read(0, Math.max(initialBytes, HEADER_BYTES), true);
