@@ -13,13 +13,15 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { build } from "../src/prefixshards/build.js";
+import { normalize as keyForm } from "../src/prefixshards/normalize.js";
 import { KINDS, PLACE_FORMAT, normalize, placeKey, placeScore } from "../src/places.js";
 import { shortNameLines } from "./place-names.mjs";
 import { PUBLIC, upload } from "./upload.mjs";
 
 const round = (x) => Math.round(Number(x) * 1e3) / 1e3;
-const qBucket = (q) => (q ? Math.max(1, Math.floor(Math.log10(Number(q)) * 3)) : 0);
-const pBucket = (p) => (p ? Math.max(1, Math.floor(Math.log10(Number(p)) * 2)) : 0);
+// Tenths of a power of ten (decibels): QRank 1,000,000 is 60, population
+// 1,500,000 is 61. 0 for none.
+const bucket = (x) => (Number(x) >= 1 ? Math.max(1, Math.floor(Math.log10(Number(x)) * 10)) : 0);
 const clean = (s) => String(s).replace(/[\t\n]/g, " ").trim();
 
 /**
@@ -30,7 +32,7 @@ const clean = (s) => String(s).replace(/[\t\n]/g, " ").trim();
 export function placeLine(r) {
   const kind = Math.max(KINDS.indexOf(r.kind), 0);
   const [w, s, e, n] = r.bbox.map(round);
-  const cols = [r.osm, clean(r.name), kind, clean(r.context || ""), [w, s, round(e - w), round(n - s)].join(","), qBucket(r.qrank), pBucket(r.population),
+  const cols = [r.osm, clean(r.name), kind, clean(r.context || ""), [w, s, round(e - w), round(n - s)].join(","), bucket(r.qrank), bucket(r.population),
     clean(r.wikidata || ""), clean(r.display || "")];
   while (cols.length > 7 && cols.at(-1) === "") cols.pop();
   return cols.join("\t");
@@ -66,19 +68,50 @@ export function rowLine(r, { name = r.name_en || r.name, display } = {}) {
  * already has a line under that name.
  */
 export function indexLines(rows) {
-  const lines = rows.map((r) => rowLine(r));
-  const have = new Set(lines.map((l) => {
-    const [osm, name] = l.split("\t", 2);
-    return `${osm}\t${normalize(name)}`;
-  }));
-  for (const r of rows) {
-    if (!r.name_en || !r.name) continue;
-    const k = `${r.osm}\t${normalize(r.name)}`;
-    if (!normalize(r.name) || have.has(k)) continue;
+  // One line per place and key: of its names that come out the same
+  // ("Kraków" and "Krakow", "Ado-Ekiti" and "Ado Ekiti"), its main one.
+  const lines = [];
+  const have = new Set();
+  const add = (r, name, display) => {
+    const k = `${r.osm}\t${keyForm(name)}`;
+    if (!keyForm(name) || have.has(k)) return;
     have.add(k);
-    lines.push(rowLine(r, { name: r.name, display: r.name_en }));
-  }
+    lines.push(rowLine(r, display ? { name, display } : { name }));
+  };
+  const main = rows.filter((r) => !r.alias);
+  for (const r of [...main, ...rows.filter((r) => r.alias)]) add(r, r.name_en || r.name);
+  for (const r of rows) if (r.name_en && r.name) add(r, r.name, r.name_en);
   return lines;
+}
+
+// A place's kind, best first, for choosing among rows with one Wikidata item:
+// a town over the municipality around it, over a park, over a part.
+const KIND_ORDER = `CASE WHEN kind IN ('megacity', 'city', 'town', 'village', 'hamlet') THEN 0
+  WHEN kind IN ('country', 'dependency', 'region', 'county', 'localadmin', 'locality') THEN 1
+  WHEN kind IN ('ski_area', 'university', 'park', 'protected_area') THEN 2 ELSE 3 END`;
+
+/**
+ * One place per Wikidata item, in the build's place rows (table out): OSM
+ * often draws one place twice (Kraków the city and the district around it,
+ * a town and its municipality), and both would be found. Keeps the best
+ * kind, then a relation over a way over a point, then the biggest; the others'
+ * names become the kept one's other names. (The boundary file keeps all.)
+ */
+export async function onePerItem(run) {
+  await run(`
+CREATE OR REPLACE TEMP TABLE item_rank AS
+SELECT osm, wikidata, row_number() OVER (PARTITION BY wikidata ORDER BY ${KIND_ORDER},
+  CASE substr(osm, 1, 1) WHEN 'r' THEN 0 WHEN 'w' THEN 1 ELSE 2 END, (e - w) * (n - s) DESC, osm) AS rk
+FROM out WHERE NOT alias AND wikidata IS NOT NULL`);
+  await run(`
+CREATE OR REPLACE TEMP TABLE item_drop AS
+SELECT d.osm AS dropped, k.osm AS kept FROM item_rank d JOIN item_rank k ON k.wikidata = d.wikidata AND k.rk = 1 WHERE d.rk > 1`);
+  await run(`
+INSERT INTO out
+SELECT DISTINCT k.osm, coalesce(o.name_en, o.name), NULL, k.kind, k.region, k.country, k.population, k.qrank, k.w, k.s, k.e, k.n, k.town, k.wikidata, true
+FROM item_drop x JOIN out k ON k.osm = x.kept AND NOT k.alias JOIN out o ON o.osm = x.dropped
+WHERE lower(coalesce(o.name_en, o.name)) <> lower(coalesce(k.name_en, k.name))`);
+  await run(`DELETE FROM out WHERE osm IN (SELECT dropped FROM item_drop)`);
 }
 
 /**

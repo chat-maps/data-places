@@ -19,13 +19,14 @@
 // neighbourhoods), have the town they're in first in their context.
 
 import { open } from "./prefixshards/index.js";
+import { fold } from "./prefixshards/normalize.js";
 
 /**
  * The line format's id, stored in the index file's meta. Bump it with any
  * change to the columns, placeKey or placeScore: openPlaces then refuses
  * files built with another, rather than misreading them.
  */
-export const PLACE_FORMAT = "places-1";
+export const PLACE_FORMAT = "places-2";
 
 /** The pointer to the current place index ({ url, source, timestamp }), which the Place index workflow writes. */
 export const PLACES = "https://files.furfle.com/site/places/latest.json";
@@ -38,10 +39,7 @@ export const KINDS = ["", "country", "dependency", "region", "county", "localadm
 
 /** Lowercase, strip accents, and reduce to space-separated words (any script). */
 export function normalize(s) {
-  return String(s)
-    .normalize("NFKD")
-    .replace(/\p{M}+/gu, "")
-    .toLowerCase()
+  return fold(s)
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
@@ -50,13 +48,15 @@ export function normalize(s) {
 export const placeKey = (line) => line.split("\t", 2)[1];
 
 /**
- * A line's score in the index, for ranking: how well known it is (the
- * qrank and population buckets). The index doesn't store it either. The
- * app's search scores by the same buckets.
+ * A line's score in the index, for ranking: how well known it is, 5 points
+ * per QRank bucket and 1 per population bucket, in hundreds; then, to break
+ * ties, how big its box is (0-99). The index doesn't store it either.
  */
 export function placeScore(line) {
   const c = line.split("\t", 7);
-  return Number(c[5]) * 10 + Number(c[6]) * 3;
+  const [, , width, height] = c[4].split(",").map(Number);
+  const size = Math.min(99, Math.max(0, Math.round(10 * Math.log10(width * height)) + 60));
+  return (Number(c[5]) * 5 + Number(c[6])) * 100 + size;
 }
 
 /**

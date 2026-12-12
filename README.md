@@ -48,12 +48,12 @@ The index is one [prefixshards](docs/prefixshards.md) file. Each place is a line
 | `kind` | derived: an index into `KINDS`, from `boundary`, `admin_level` and `place`, from the boundary's place node, or from the destination's tags |
 | `context` | derived: the town (for parks, destinations and parts of places), then the region and country, found by which boundaries contain it |
 | `w,s,width,height` | derived: the bounding box, its west and south edges then its width and height, in degrees to 3 decimals (approximate for point-only places) |
-| `qrankBucket` | derived from [Wikidata QRank](https://qrank.toolforge.org) (CC0): ⌊3·log₁₀ QRank⌋ |
-| `populationBucket` | derived from OSM `population`: ⌊2·log₁₀ population⌋ |
+| `qrankBucket` | derived from [Wikidata QRank](https://qrank.toolforge.org) (CC0): ⌊10·log₁₀ QRank⌋, 0 for none |
+| `populationBucket` | derived from OSM `population`: ⌊10·log₁₀ population⌋, 0 for none |
 | `wikidata` | OSM `wikidata` (`Q1726`), else its place node's; empty when it has none |
 | `display` | the name to show when it isn't the line's own: on a line under a place's local name, its English name. Empty on other lines |
 
-Neither the key nor the line's score is stored: both are worked out from the line (`placeKey` and `placeScore` in `src/places.js`). The score is 10·`qrankBucket` + 3·`populationBucket`. Open an index with `openPlaces(url)`, which supplies both.
+Neither the key nor the line's score is stored: both are worked out from the line (`placeKey` and `placeScore` in `src/places.js`). The score is 100 × (5·`qrankBucket` + `populationBucket`), plus 0–99 for the box's size (10·log₁₀ of its area in square degrees, + 60), which breaks ties in favour of bigger places. Open an index with `openPlaces(url)`, which supplies both.
 
 The file's meta (prefixshards' `index.meta`) is:
 
@@ -64,6 +64,10 @@ The file's meta (prefixshards' `index.meta`) is:
 | `lines` | index lines before short names, local-name lines included |
 | `places` | distinct places (ids) |
 | `built`, `commit` | when it was built, and the data-places commit it was built from (on the workflow; `null` locally) |
+
+Each place has one line per key: of its names that normalise the same ("Kraków", "Krakow"), only its main one. And each Wikidata item is one place: where OSM draws a place twice (Kraków the city and the district around it, a town and its municipality), the index keeps a town over a municipality or region, over a park or university, over a part of a place; then a relation, then the biggest. The other's names become the kept place's other names. The boundary file keeps both.
+
+Keys are compared normalised: decomposed and lowercased, accents dropped, and letters that are letters of their own folded (ł→l, ø→o, ß→ss, ı→i, đ→d, æ→ae…), so "wroclaw" finds Wrocław.
 
 Some places get extra lines under other names:
 - **Local names:** a place whose `name` differs from its `name:en` is also listed under `name`, with `display` set to the English name. "munchen" finds München, shown as "Munich (München)". Only English and local names are indexed.
