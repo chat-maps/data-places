@@ -68,6 +68,8 @@ test("boundary: several ids, a FeatureCollection; one not found exits 1, the res
   assert.equal(c.type, "FeatureCollection");
   assert.deepEqual(c.features.map((f) => f.properties.osm), ["r1", "r4"]);
   assert.match(err, /r999: not found/);
+  // Comma-separated too.
+  assert.deepEqual(JSON.parse((await run(["boundary", "r1,r4", "Q10"])).out).features.map((f) => f.properties.osm), ["r1", "r4", "r8"]);
 });
 
 test("boundary: a Wikidata item, its best outline; --kind for another", async () => {

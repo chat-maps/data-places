@@ -26,7 +26,7 @@ await boundaryOf("Q123", { pick: (cands) => cands.find((c) => c.kind === "county
 ```bash
 npx github:chat-maps/data-places search "waterl" --near -80.5,43.5
 npx github:chat-maps/data-places boundary Q200166 > kitchener.geojson
-npx github:chat-maps/data-places boundary $(cat ids.txt) > places.geojson  # several: a FeatureCollection
+npx github:chat-maps/data-places boundary r2062153,Q90 > places.geojson    # several (or as separate arguments): a FeatureCollection
 npx github:chat-maps/data-places boundary Q31487 --kind district         # an item drawn more than once: the one of that kind
 npx github:chat-maps/data-places neighbours r2062153                     # also parents, children
 ```
