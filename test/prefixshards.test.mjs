@@ -95,7 +95,7 @@ test("a big prefix reads its summary: the best rows, and those equal to it", asy
 
 test("matches a brute-force search", async () => {
   const rand = random(7);
-  // Multi-byte letters too, so shared key prefixes end mid-character.
+  // Multi-byte letters too (2, 3 and 4 bytes in UTF-8).
   const letters = [..."abcé 東東𠀀𠀁"];
   const list = [];
   for (let i = 0; i < 3000; i++) {
