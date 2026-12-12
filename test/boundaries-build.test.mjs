@@ -59,7 +59,9 @@ test("the boundary file has districts and neighbourhoods, with parents and neigh
     const header = readHeader(bytes);
     const read = (o, l) => bytes.subarray(o, o + l);
     const f = Object.fromEntries([...featureOffsets(read, bytes.length)].map(({ id, offset, length }) => [id, readFeature(read(offset, length), header).properties]));
-    const list = (id, k) => JSON.parse(f[id][k]);
+    // A list's places are rows: [osm, name, kind, w, s, e, n, lon, lat].
+    const json = (id, k) => JSON.parse(f[id][k]).map(([osm, name, kind, w, s, e, n, lon, lat]) => ({ osm, name, kind, bbox: [w, s, e, n], centre: [lon, lat] }));
+    const list = (id, k) => (k === "sets" ? JSON.parse(f[id][k]) : json(id, k).map((p) => p.osm));
 
     // Parts: admin levels below the places, and places drawn as areas; not
     // a settlement's boundary=place, nor one without a name.
@@ -107,6 +109,17 @@ test("the boundary file has districts and neighbourhoods, with parents and neigh
     assert.deepEqual([f.r11.label_lon, f.r11.label_lat], [3, 1]);
     assert.equal(f.r2.label_lon, undefined);
     assert.deepEqual(list("r2", "sets"), []);
+
+    // A list's places are summaries: name, kind, box and centre (the point
+    // furthest inside: Town's is its middle, the park's too).
+    assert.deepEqual(json("w20", "parents"), [{ osm: "r1", name: "Town", kind: "city", bbox: [0, 0, 4, 4], centre: [2, 2] }]);
+    assert.deepEqual(json("r1", "children").find((p) => p.osm === "w20"), { osm: "w20", name: "Park", kind: "park", bbox: [0.8, 0.8, 1.2, 1.2], centre: [1, 1] });
+    // (East is 2° × 4°: any point on its middle line, a degree from its ends, is as far inside.)
+    const [east] = json("r10", "neighbours");
+    assert.deepEqual({ ...east, centre: undefined }, { osm: "r11", name: "East", kind: "district", bbox: [2, 0, 4, 4], centre: undefined });
+    assert.ok(east.centre[0] === 3 && east.centre[1] >= 1 && east.centre[1] <= 3, String(east.centre));
+    // And each feature has its own centre.
+    assert.deepEqual([f.r1.centre_lon, f.r1.centre_lat], [2, 2]);
     assert.deepEqual(list("r10", "sets"), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });

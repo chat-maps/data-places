@@ -15,7 +15,7 @@ const { flatgeobuf } = globalThis;
 
 test("the header: columns in order, the count, where features start", () => {
   const h = readHeader(bytes);
-  assert.deepEqual(h.columns.map((c) => c.name), ["osm", "name", "name_en", "kind", "admin_level", "wikidata", "population", "qrank", "parents", "children", "neighbours"]);
+  assert.deepEqual(h.columns.map((c) => c.name), ["osm", "name", "name_en", "kind", "admin_level", "wikidata", "population", "qrank", "parents", "children", "neighbours", "centre_lon", "centre_lat"]);
   assert.equal(h.count, 9);
   assert.equal(indexBytes(4, 16), 5 * 40);
   assert.deepEqual(readHeader(bytes.subarray(0, 20)).need > 20, true);
@@ -36,7 +36,7 @@ test("each feature's bytes, by id, read as the FlatGeobuf library reads the whol
   assert.equal(mine.w2.geometry.type, "MultiPolygon");
   assert.equal(mine.r3.properties.name, "Région à accents");
   assert.equal(mine.w2.properties.admin_level, undefined);
-  assert.deepEqual(JSON.parse(mine.w2.properties.parents), ["r1", "r3"]);
+  assert.deepEqual(JSON.parse(mine.w2.properties.parents).map((p) => p[0]), ["r1", "r3"]);
 });
 
 test("the id index: sorted lines in pages; each page's first id in the pointer; every feature's bytes", () => {
