@@ -67,6 +67,11 @@ if (o.help || !command) {
 // One JSON object a line, whatever the command: a place, a summary, an
 // outline (newline-delimited GeoJSON, for a boundary).
 const print = (v) => process.stdout.write(JSON.stringify(v) + "\n");
+// Output read no further (| head): stop, quietly, as other commands do.
+process.stdout.on("error", (err) => {
+  if (err.code === "EPIPE") process.exit(0);
+  throw err;
+});
 // The network's requests, and what came of them, for --stats: bytes as read
 // (after any decompression; byte ranges, most of it, aren't compressed).
 const stats = { requests: 0, bytes: 0, kept: 0, counting: [] };

@@ -182,6 +182,15 @@ test("--stats: the requests made and KB read, on stderr; pointers from the cache
   assert.equal((await run(["boundary", "r1"], { cache })).err, "");
 });
 
+test("output read no further (| head): no error", async () => {
+  // (More than a pipe holds, so writes go on after head has gone.)
+  const ids = Array(400).fill("r3").join(",");
+  const cmd = `"${process.execPath}" "${CLI}" boundary ${ids} --boundaries ${base} | head -c 1`;
+  const r = await new Promise((resolve) => execFile("sh", ["-c", `${cmd}; echo " $?"`], { env: { ...process.env, XDG_CACHE_HOME: folder() } }, (err, out, errOut) => resolve({ out, err: errOut })));
+  assert.equal(r.err, "");
+  assert.match(r.out, /^\{ 0\n$/);
+});
+
 test("usage: help, and bad usage exits 2", async () => {
   const help = await run(["--help"]);
   assert.equal(help.code, 0);
