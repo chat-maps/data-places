@@ -44,6 +44,7 @@ import { openSync, readSync, closeSync, statSync, writeFileSync, rmSync } from "
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { featureOffsets, readHeader } from "../src/fgb.js";
+import { KIND_ORDER } from "./place-index.mjs";
 
 /** About 10 m, in degrees. */
 export const TOLERANCE = 0.0001;
@@ -252,7 +253,15 @@ COPY (
 ) TO '${fgb}' WITH (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', LAYER_CREATION_OPTIONS 'SPATIAL_INDEX=YES')`);
 
   step("boundaries: id index…");
-  const { pointer, idx } = boundaryIndex(fgb);
+  // Under its Wikidata item too: where OSM draws one item more than once
+  // (Kraków the city and the district around it), each, best first, as the
+  // place index chooses (tools/place-index.mjs onePerItem): the best kind,
+  // then a relation over a way, then the biggest.
+  const items = await all(`
+SELECT wikidata, osm, kind, admin_level FROM (SELECT wikidata, osm, kind, admin_level, area FROM bnd UNION ALL SELECT wikidata, osm, kind, admin_level, area FROM bsub)
+WHERE regexp_matches(wikidata, '^Q[0-9]+$')
+ORDER BY wikidata, ${KIND_ORDER}, CASE substr(osm, 1, 1) WHEN 'r' THEN 0 WHEN 'w' THEN 1 ELSE 2 END, area DESC, osm`);
+  const { pointer, idx } = boundaryIndex(fgb, { items });
   writeFileSync(join(outDir, "boundaries.idx"), idx);
   writeFileSync(join(outDir, "boundaries.json"), JSON.stringify(pointer));
   const [{ n, parts }] = await all(`SELECT (SELECT count(*) FROM bnd) AS n, (SELECT count(*) FROM bsub) AS parts`);
@@ -268,8 +277,13 @@ export const PAGE_BYTES = 16 * 1024;
  * first column is the osm id: { pointer: { version, fgb, idx, headerBytes
  * (the header, without the spatial index after it), featuresStart, count, idxBytes, pages: [[first id, offset in idx], ...] }, idx: bytes }.
  * The published names carry the version: the features' SHA-256, shortened.
+ *
+ * Each feature has a line "<osm>\t<offset>\t<length>"; with `items`
+ * ({ wikidata, osm, kind, admin_level }, best first for each item), also
+ * "<Q…>\t<offset>\t<length>\t<osm>\t<kind>\t<admin_level>", an item's
+ * lines together, best first, and never split across pages.
  */
-export function boundaryIndex(file, { pageBytes = PAGE_BYTES } = {}) {
+export function boundaryIndex(file, { pageBytes = PAGE_BYTES, items = [] } = {}) {
   const size = statSync(file).size;
   const fd = openSync(file, "r");
   const read = (offset, length) => {
@@ -284,18 +298,24 @@ export function boundaryIndex(file, { pageBytes = PAGE_BYTES } = {}) {
     let header = readHeader(read(0, Math.min(size, 4096)));
     const headerBytes = header.need ?? 12 + Buffer.from(read(8, 4)).readUInt32LE(0);
     if (header.need) header = readHeader(read(0, header.need));
-    const rows = [...featureOffsets(read, size)].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const features = [...featureOffsets(read, size)];
+    const byOsm = new Map(features.map((f) => [f.id, f]));
+    const rows = [
+      ...features,
+      ...items.filter((it) => byOsm.has(it.osm)).map((it) => ({ ...byOsm.get(it.osm), id: it.wikidata, extra: [it.osm, it.kind ?? "", it.admin_level ?? ""] })),
+    ].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); // (stable: an item's lines stay best first)
     const pages = [];
     const lines = [];
-    let at = 0, pageStart = -1;
-    for (const { id, offset, length } of rows) {
-      const line = Buffer.from(`${id}\t${offset}\t${length}\n`);
-      if (pageStart < 0 || at + line.length - pageStart > pageBytes) {
+    let at = 0, pageStart = -1, last = null;
+    for (const { id, offset, length, extra } of rows) {
+      const line = Buffer.from([id, offset, length, ...(extra ?? [])].join("\t") + "\n");
+      if (pageStart < 0 || (at + line.length - pageStart > pageBytes && id !== last)) {
         pages.push([id, at]);
         pageStart = at;
       }
       lines.push(line);
       at += line.length;
+      last = id;
     }
     const idx = Buffer.concat(lines);
     return {

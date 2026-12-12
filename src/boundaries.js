@@ -61,12 +61,14 @@ function openBuild(fetchFn, base) {
   return byBase.get(base);
 }
 
-// Where a feature's bytes are, from its page of the id index: [offset, length] or null.
+// The id index's lines for an id, from its page: [{ offset, length, osm,
+// kind, admin_level }], [] if none. An OSM id has one; a Wikidata item one
+// per feature drawn for it, best first.
 async function locate(fetchFn, build, osm) {
   const { pointer, pages } = build;
   // The last page whose first id is at most osm.
   let lo = 0, hi = pointer.pages.length - 1;
-  if (hi < 0 || osm < pointer.pages[0][0]) return null;
+  if (hi < 0 || osm < pointer.pages[0][0]) return [];
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
     if (pointer.pages[mid][0] <= osm) lo = mid;
@@ -78,12 +80,16 @@ async function locate(fetchFn, build, osm) {
     p.catch(() => pages.delete(lo));
     pages.set(lo, p);
   }
+  const found = [];
   for (const line of await pages.get(lo)) {
-    const [id, offset, length] = line.split("\t");
-    if (id === osm) return [Number(offset), Number(length)];
+    const [id, offset, length, of = id, kind = "", level = ""] = line.split("\t");
+    if (id === osm) found.push({ offset: Number(offset), length: Number(length), osm: of, kind, admin_level: level === "" ? null : Number(level) });
   }
-  return null;
+  return found;
 }
+
+// A Wikidata item ("Q64"): looked up as one.
+const ITEM = /^[Qq]\d+$/;
 
 /**
  * A place's feature from the boundary file: a GeoJSON Feature, its geometry
@@ -95,31 +101,47 @@ async function locate(fetchFn, build, osm) {
  * with), each a list of PlaceSummary, and, for towns, sets (their parts);
  * or null if it has none (a place known only as a point, "n123").
  *
+ * By Wikidata item ("Q200166") too. Where OSM draws an item more than once
+ * (Kraków the city and the district around it), the best of them: the
+ * best kind (a town over the municipality around it, over a park, over a
+ * part of a place), then a relation over a way, then the biggest; or the one
+ * `pick` chooses.
+ *
  * A page open while a new build went out may hold an old pointer: its
  * files gone, or another place's bytes where this one's were. Either way
  * the pointer is read again, once.
  *
- * @param {string} osm  e.g. "r2062153", as searchPlaces gives it
+ * @param {string} osm  e.g. "r2062153", as searchPlaces gives it, or a Wikidata item, "Q200166"
  * @param {object} [opts]
  * @param {typeof fetch} [opts.fetch]
  * @param {string} [opts.base]  where the pointer and files are (default BOUNDARIES)
  * @param {number} [opts.maxBytes]  null for a feature bigger than this (a long coastline: slow to fetch)
+ * @param {(candidates: {osm: string, kind: string, admin_level: number|null}[]) => (object|string|null)} [opts.pick]
+ *   for a Wikidata item: which of its features, given them best first (one, or its osm id; null for none)
  * @returns {Promise<object|null>}  Throws when the file can't be read.
  */
-export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base = BOUNDARIES, maxBytes = Infinity } = {}) {
+export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base = BOUNDARIES, maxBytes = Infinity, pick } = {}) {
+  const item = ITEM.test(osm);
+  if (item) osm = osm.toUpperCase();
   for (let attempt = 0; ; attempt++) {
     const opening = openBuild(fetchFn, base);
     const build = await opening;
     try {
-      const at = await locate(fetchFn, build, osm);
-      if (!at || at[1] > maxBytes) return null;
-      const f = readFeature(await range(fetchFn, build.url, at[0], at[1]), build.header);
-      if (f.properties.osm !== osm) throw new Error(`boundary file: ${osm} read as ${f.properties.osm}`);
+      const found = await locate(fetchFn, build, osm);
+      let at = found[0];
+      if (item && pick && found.length) {
+        const choice = pick(found.map(({ osm, kind, admin_level }) => ({ osm, kind, admin_level })));
+        const want = typeof choice === "string" ? choice : choice?.osm;
+        at = found.find((x) => x.osm === want);
+      }
+      if (!at || at.length > maxBytes) return null;
+      const f = readFeature(await range(fetchFn, build.url, at.offset, at.length), build.header);
+      if (f.properties.osm !== at.osm) throw new Error(`boundary file: ${at.osm} read as ${f.properties.osm}`);
       for (const k of JSON_PROPERTIES) if (typeof f.properties[k] === "string") f.properties[k] = JSON.parse(f.properties[k]);
       for (const k of LISTS) f.properties[k] = f.properties[k]?.map(summary);
       if (!listsRead.has(fetchFn)) listsRead.set(fetchFn, new Map());
       const { parents = [], children = [], neighbours = [] } = f.properties;
-      listsRead.get(fetchFn).set(`${base}|${osm}`, { parents, children, neighbours });
+      listsRead.get(fetchFn).set(`${base}|${at.osm}`, { parents, children, neighbours });
       return f;
     } catch (err) {
       if (attempt > 0) throw err;
@@ -143,7 +165,7 @@ export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base 
 
 /**
  * The places around a place, nearest first (its country among them).
- * @param {string} osm
+ * @param {string} osm  or a Wikidata item, as for boundaryOf
  * @param {object} [opts]  as for boundaryOf
  * @returns {Promise<PlaceSummary[]|null>}  null if the place has no boundary
  */
@@ -154,7 +176,7 @@ export async function parentsOf(osm, opts = {}) {
 /**
  * The places next to a place: of its admin level (or, for a part of a
  * place, its set), sharing a stretch of border.
- * @param {string} osm
+ * @param {string} osm  or a Wikidata item, as for boundaryOf
  * @param {object} [opts]  as for boundaryOf
  * @returns {Promise<PlaceSummary[]|null>}  null if the place has no boundary
  */
@@ -166,7 +188,7 @@ export async function neighboursOf(osm, opts = {}) {
  * The places inside a place whose nearest parent it is: a country's regions,
  * a county's towns, a city's districts, parks and universities, of mixed
  * kinds (filter by kind).
- * @param {string} osm
+ * @param {string} osm  or a Wikidata item, as for boundaryOf
  * @param {object} [opts]  as for boundaryOf
  * @returns {Promise<PlaceSummary[]|null>}  null if the place has no boundary
  */
@@ -178,7 +200,7 @@ export async function childrenOf(osm, opts = {}) {
 async function related(osm, list, opts) {
   const key = `${opts.base ?? BOUNDARIES}|${osm}`;
   const read = listsRead.get(opts.fetch ?? globalThis.fetch);
-  if (read?.has(key)) return read.get(key)[list];
+  if (!ITEM.test(osm) && read?.has(key)) return read.get(key)[list];
   const f = await boundaryOf(osm, opts);
   return f ? f.properties[list] ?? [] : null;
 }
