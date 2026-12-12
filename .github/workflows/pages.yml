@@ -1,5 +1,6 @@
-# The demo page (demo/), with the library (src/) beside it, on GitHub Pages:
-# chat-maps.github.io/data-places, from main.
+# The demo page on GitHub Pages, from main: demo/ and src/ as in the repo, at
+# chat-maps.github.io/data-places/demo/ (the site's root sends you there).
+# Any branch's: raw.githack.com/chat-maps/data-places/<branch>/demo/index.html
 name: Demo page
 
 on:
@@ -25,7 +26,9 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
-      - run: mkdir _site && cp -r demo/. _site && cp -r src _site/src
+      - run: |
+          mkdir _site && cp -r demo src _site
+          echo '<meta http-equiv="refresh" content="0; url=demo/">' > _site/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

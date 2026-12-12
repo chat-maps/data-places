@@ -1,7 +1,7 @@
 // The demo page: search, look up by id, and draw what the library gives.
-// The library is copied next to this page when it's published (see
-// .github/workflows/pages.yml), so the demo is always main's.
-import { searchPlaces, boundaryOf } from "./src/index.js";
+// It reads the library from the repo's src/, as laid out on Pages (see
+// .github/workflows/pages.yml) and on any branch, through raw.githack.com.
+import { searchPlaces, boundaryOf } from "../src/index.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
