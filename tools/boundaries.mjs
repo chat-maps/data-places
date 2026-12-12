@@ -12,8 +12,8 @@
 //                     ISO3166-1 for a country, name:fr…), centre_lon and
 //                     centre_lat (the point furthest inside its outline),
 //                     label_lon and label_lat (OSM's label point, if any),
-//                     and JSON lists of places, each {osm, name, kind, bbox:
-//                     [w, s, e, n], centre: [lon, lat]}: parents (the places
+//                     and JSON lists of places, each a row [osm, name, kind,
+//                     w, s, e, n, lon, lat] (its box and centre): parents (the places
 //                     around it, nearest first), children (the places whose
 //                     nearest parent it is) and neighbours (places of its
 //                     admin level it shares a stretch of border with); for
@@ -205,22 +205,24 @@ SELECT osm, to_json(list(DISTINCT other ORDER BY other))::VARCHAR AS neighbours
 FROM (SELECT osm, other FROM bnear UNION ALL SELECT other, osm FROM bnear) GROUP BY 1`);
 
   // Each place's summary, for the lists of the places it's related to: its
-  // id, name, kind, bounding box ([west, south, east, north]) and centre
-  // ([lon, lat]: the centre of the biggest circle inside its outline, the
+  // id, name, kind, bounding box (west, south, east, north) and centre
+  // (lon, lat: the centre of the biggest circle inside its outline, the
   // point furthest from its edges, where its name sits best; to within
-  // about 0.5% of its size). A list's places can be listed, drawn as boxes
-  // and labelled from the one feature, without reading theirs.
+  // about 0.5% of its size), to 4 decimals (about 11 m). A list's places
+  // can be listed, drawn as boxes and labelled from the one feature,
+  // without reading theirs. Stored as rows, [osm, name, kind, w, s, e, n,
+  // lon, lat] (a third smaller than objects); the reader makes them objects.
   step("boundaries: summaries…");
   await run(`
 CREATE OR REPLACE TABLE bsumm AS
-SELECT osm, name, kind, round(ST_XMin(g), 5) AS w, round(ST_YMin(g), 5) AS s, round(ST_XMax(g), 5) AS e, round(ST_YMax(g), 5) AS n,
-  round(ST_X(c), 5) AS cx, round(ST_Y(c), 5) AS cy
+SELECT osm, name, kind, round(ST_XMin(g), 4) AS w, round(ST_YMin(g), 4) AS s, round(ST_XMax(g), 4) AS e, round(ST_YMax(g), 4) AS n,
+  round(ST_X(c), 4) AS cx, round(ST_Y(c), 4) AS cy
 FROM (SELECT osm, name, kind, g, (ST_MaximumInscribedCircle(g, greatest(sqrt(area) / 200, 0.000001))).center AS c
       FROM (SELECT osm, name, kind, g, area FROM bnd UNION ALL SELECT osm, name, kind, g, area FROM bsub))`);
   for (const [table, col] of [["bparents", "parents"], ["bchildren", "children"], ["bneighbours", "neighbours"]]) {
     await run(`
 CREATE OR REPLACE TABLE ${table}_s AS
-SELECT t.osm, to_json(list({osm: m.osm, name: m.name, kind: m.kind, bbox: [m.w, m.s, m.e, m.n], centre: [m.cx, m.cy]} ORDER BY t.i))::VARCHAR AS ${col}
+SELECT t.osm, to_json(list(json_array(m.osm, m.name, m.kind, m.w, m.s, m.e, m.n, m.cx, m.cy) ORDER BY t.i))::VARCHAR AS ${col}
 FROM (SELECT osm, unnest(ids) AS id, generate_subscripts(ids, 1) AS i FROM (SELECT osm, cast(${col} AS VARCHAR[]) AS ids FROM ${table})) t
   JOIN bsumm m ON m.osm = t.id
 GROUP BY t.osm`);

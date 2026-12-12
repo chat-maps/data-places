@@ -59,9 +59,9 @@ test("the boundary file has districts and neighbourhoods, with parents and neigh
     const header = readHeader(bytes);
     const read = (o, l) => bytes.subarray(o, o + l);
     const f = Object.fromEntries([...featureOffsets(read, bytes.length)].map(({ id, offset, length }) => [id, readFeature(read(offset, length), header).properties]));
-    const json = (id, k) => JSON.parse(f[id][k]);
-    // A list's places' ids (they're summaries of the places).
-    const list = (id, k) => (k === "sets" ? json(id, k) : json(id, k).map((p) => p.osm));
+    // A list's places are rows: [osm, name, kind, w, s, e, n, lon, lat].
+    const json = (id, k) => JSON.parse(f[id][k]).map(([osm, name, kind, w, s, e, n, lon, lat]) => ({ osm, name, kind, bbox: [w, s, e, n], centre: [lon, lat] }));
+    const list = (id, k) => (k === "sets" ? JSON.parse(f[id][k]) : json(id, k).map((p) => p.osm));
 
     // Parts: admin levels below the places, and places drawn as areas; not
     // a settlement's boundary=place, nor one without a name.

@@ -16,8 +16,13 @@ export const BOUNDARIES = "https://files.furfle.com/site/boundaries/";
 
 // Properties stored as JSON text (FlatGeobuf's are flat), returned parsed.
 const JSON_PROPERTIES = ["tags", "parents", "children", "neighbours", "sets"];
-// The lists of related places, each a PlaceSummary.
+// The lists of related places: stored as rows, [osm, name, kind, w, s, e,
+// n, lon, lat], given as PlaceSummary objects.
 const LISTS = ["parents", "children", "neighbours"];
+const summary = (p) =>
+  typeof p === "string"
+    ? { osm: p } // (builds before summaries listed ids only)
+    : { osm: p[0], name: p[1], kind: p[2], bbox: p.slice(3, 7), centre: p.slice(7, 9) };
 
 // The open build (pointer, header, pages read), per fetch function and address.
 const opened = new WeakMap();
@@ -111,8 +116,7 @@ export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base 
       const f = readFeature(await range(fetchFn, build.url, at[0], at[1]), build.header);
       if (f.properties.osm !== osm) throw new Error(`boundary file: ${osm} read as ${f.properties.osm}`);
       for (const k of JSON_PROPERTIES) if (typeof f.properties[k] === "string") f.properties[k] = JSON.parse(f.properties[k]);
-      // (Builds before summaries listed ids only: read as summaries with just the id.)
-      for (const k of LISTS) f.properties[k] = f.properties[k]?.map((p) => (typeof p === "string" ? { osm: p } : p));
+      for (const k of LISTS) f.properties[k] = f.properties[k]?.map(summary);
       if (!listsRead.has(fetchFn)) listsRead.set(fetchFn, new Map());
       const { parents = [], children = [], neighbours = [] } = f.properties;
       listsRead.get(fetchFn).set(`${base}|${osm}`, { parents, children, neighbours });

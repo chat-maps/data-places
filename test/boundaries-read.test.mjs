@@ -51,7 +51,7 @@ test("a place's feature by id: its outline, with its lists and tags parsed", asy
   assert.deepEqual(f.properties.parents, [{ osm: "r3", name: "Région à accents", kind: "region", bbox: [-1, -1, 3, 2], centre: [0.5, 0.5] }]);
   assert.deepEqual(f.properties.children.map((p) => p.osm), ["w2"]);
   assert.deepEqual(f.properties.neighbours, [{ osm: "r4", name: "East", kind: "town", bbox: [1, 0, 2, 1], centre: [1.5, 0.5] }]);
-  assert.deepEqual([f.properties.centre_lon, f.properties.centre_lat], [0.64844, 0.64844]);
+  assert.deepEqual([f.properties.centre_lon, f.properties.centre_lat], [0.6484, 0.6484]);
   assert.equal((await boundaryOf("w2", opts)).geometry.type, "MultiPolygon");
   assert.equal(await boundaryOf("r999", opts), null);
   assert.equal(await boundaryOf("n5", opts), null);

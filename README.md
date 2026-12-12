@@ -117,7 +117,7 @@ Each feature has:
 | `qrank` | Wikidata QRank |
 | `centre_lon`, `centre_lat` | derived: the centre of the biggest circle inside it |
 | `label_lon`, `label_lat` | OSM: its label node, else its admin centre; none without one |
-| `parents` | derived: the places around it, nearest first, each `{osm, name, kind, bbox, centre}` (as are children and neighbours) |
+| `parents` | derived: the places around it, nearest first, each a row `[osm, name, kind, w, s, e, n, lon, lat]` (its box and centre, to 4 decimals; as are children and neighbours), which the library gives as `{osm, name, kind, bbox, centre}` |
 | `children` | derived: the places whose nearest parent it is |
 | `neighbours` | derived: places of its admin level (or parts of its set) that share a stretch of border with it |
 | `sets` | derived, towns only: their parts by set (an admin level, or `place`), with the kind, count, share of the town covered, and ids |

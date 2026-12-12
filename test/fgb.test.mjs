@@ -36,7 +36,7 @@ test("each feature's bytes, by id, read as the FlatGeobuf library reads the whol
   assert.equal(mine.w2.geometry.type, "MultiPolygon");
   assert.equal(mine.r3.properties.name, "Région à accents");
   assert.equal(mine.w2.properties.admin_level, undefined);
-  assert.deepEqual(JSON.parse(mine.w2.properties.parents).map((p) => p.osm), ["r1", "r3"]);
+  assert.deepEqual(JSON.parse(mine.w2.properties.parents).map((p) => p[0]), ["r1", "r3"]);
 });
 
 test("the id index: sorted lines in pages; each page's first id in the pointer; every feature's bytes", () => {
