@@ -34,9 +34,7 @@ shard count, then each shard's first key, then each one's length
 prefix count, then the prefixes, each one's summary blob, and how many rows it covers
 ```
 
-Key lists are front-coded: for each key, how many UTF-8 bytes it shares with
-the previous one, then the rest of its bytes. So `spring` after
-`southtoledobendstatepark` is stored as `2` and `ring`.
+Keys and prefixes are stored whole, as length-prefixed UTF-8.
 
 ## Rows and blobs
 
