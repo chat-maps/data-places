@@ -103,7 +103,7 @@ The geometry is OSM's. Relations whose rings don't close or cross are drawn from
 
 ## Licence
 
-- **Code:** MIT (see [LICENSE](LICENSE); `src/prefixshards/` has its own, [src/prefixshards/LICENSE](src/prefixshards/LICENSE)).
+- **Code:** MIT (see [LICENSE](LICENSE)).
 - **Data:** the place index and boundary file are ODbL, © OpenStreetMap contributors. Rankings use Wikidata QRank (CC0).
 
 This history was carried over from chat-maps/website (`tools/`, `js/core/fgb.js`, the workflows and tests).
