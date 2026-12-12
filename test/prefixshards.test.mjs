@@ -236,12 +236,12 @@ test("a lookup finds the rows it runs past from its blob alone, and a dump has e
   assert.equal(all.length, list.length);
 });
 
-test("opening reads the first 32 KB by default, in one request when the contents fit", async () => {
+test("opening reads the first 16 KB by default, in one request when the contents fit", async () => {
   const list = [];
   for (let i = 0; i < 20000; i++) list.push([`place ${(i * 7919) % 100003} ${i}`, i]);
   const file = build(rows(list), { shardBytes: 512, summaryBytes: 2048, k: 5 });
   assert.ok(file.length > 32768);
   const { fetch, log } = server(file);
   await open("x", { fetch });
-  assert.deepEqual(log, [[0, 32767]]);
+  assert.deepEqual(log, [[0, 16383]]);
 });
