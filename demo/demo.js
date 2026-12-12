@@ -54,12 +54,29 @@ const hover = {
   show: async (bbox) => { await loaded; map.getSource("hover").setData(rect(bbox)); },
   clear: async () => { await loaded; map.getSource("hover").setData(empty); },
 };
-// The box around a (Multi)Polygon's outer rings.
-function bounds(geometry) {
-  const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+const parts = (geometry) => (geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates);
+// The box around polygons' outer rings.
+function bounds(polys) {
   let [w, s, e, n] = [180, 90, -180, -90];
   for (const poly of polys) for (const [x, y] of poly[0]) [w, s, e, n] = [Math.min(w, x), Math.min(s, y), Math.max(e, x), Math.max(n, y)];
   return [[w, s], [e, n]];
+}
+// Is the point inside the ring? (Ray casting.)
+function inside([x, y], ring) {
+  let yes = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) yes = !yes;
+  }
+  return yes;
+}
+// Where to zoom: a place in many parts far apart (France and its overseas
+// departments, a country across the antimeridian) is shown by the part its
+// centre is in, not by a box around the world.
+function focus(geometry, centre) {
+  const all = parts(geometry);
+  const main = all.find((poly) => inside(centre, poly[0]));
+  return main ? bounds([main]) : bounds(all);
 }
 const label = new maplibregl.Marker({ element: el("div", { className: "label" }), anchor: "left", offset: [6, 0] });
 
@@ -134,7 +151,7 @@ async function show(id) {
   map.getSource("outline").setData(f);
   label.getElement().textContent = p.name ?? p.osm;
   label.setLngLat([p.centre_lon, p.centre_lat]).addTo(map);
-  map.fitBounds(bounds(f.geometry), { padding: 30, duration: 800 });
+  map.fitBounds(focus(f.geometry, [p.centre_lon, p.centre_lat]), { padding: 30, duration: 800 });
 
   const download = el("a", { textContent: "GeoJSON", download: `${p.osm}.geojson`, href: URL.createObjectURL(new Blob([JSON.stringify(f)], { type: "application/geo+json" })) });
   const lists = { parents: ["Inside", p.parents], neighbours: ["Next to", p.neighbours], children: ["Contains", p.children] };
@@ -154,7 +171,8 @@ async function show(id) {
       [p.kind, p.admin_level != null ? `admin level ${p.admin_level}` : null, p.population ? `population ${p.population.toLocaleString()}` : null].filter(Boolean).join(" · "), el("br"),
       el("a", { href: osmLink(p.osm), textContent: p.osm }),
       p.wikidata ? " · " : null, p.wikidata ? el("a", { href: `https://www.wikidata.org/wiki/${p.wikidata}`, textContent: p.wikidata }) : null,
-      " · ", download),
+      " · ", download,
+      parts(f.geometry).length > 1 ? ` · ${parts(f.geometry).length} parts` : null),
     p.alternatives?.length ? el("div", { className: "alternatives" },
       el("h3", { textContent: `OSM also draws ${p.wikidata} as` }),
       el("ul", { className: "list" }, ...items(p.alternatives.map((a) => ({ osm: a.osm, name: a.osm, kind: [a.kind, a.admin_level != null ? `L${a.admin_level}` : ""].filter(Boolean).join(" ") }))))) : null,
