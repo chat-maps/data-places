@@ -13,7 +13,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { build } from "prefixshards/build";
-import { KINDS, normalize, placeKey } from "../src/places.js";
+import { KINDS, normalize, placeKey, placeScore } from "../src/places.js";
 import { shortNameLines } from "./place-names.mjs";
 import { PUBLIC, upload } from "./upload.mjs";
 
@@ -29,7 +29,8 @@ const clean = (s) => String(s).replace(/[\t\n]/g, " ").trim();
  */
 export function placeLine(r) {
   const kind = Math.max(KINDS.indexOf(r.kind), 0);
-  const cols = [r.osm, clean(r.name), kind, clean(r.context || ""), r.bbox.map(round).join(","), qBucket(r.qrank), pBucket(r.population),
+  const [w, s, e, n] = r.bbox.map(round);
+  const cols = [r.osm, clean(r.name), kind, clean(r.context || ""), [w, s, round(e - w), round(n - s)].join(","), qBucket(r.qrank), pBucket(r.population),
     clean(r.wikidata || ""), clean(r.display || "")];
   while (cols.length > 7 && cols.at(-1) === "") cols.pop();
   return cols.join("\t");
@@ -95,13 +96,6 @@ COPY (
 ) TO '${file}' (FORMAT csv, DELIMITER '\t', HEADER, COMPRESSION gzip)`);
 }
 
-// The rank the index's summaries keep the best of, for short queries:
-// The app's search (chat-maps/website js/core/places.js) scores by the same buckets.
-const rank = (line) => {
-  const c = line.split("\t");
-  return Number(c[5]) * 10 + Number(c[6]) * 3;
-};
-
 /**
  * The index file for these lines.
  * @param {string[]} lines
@@ -111,7 +105,13 @@ const rank = (line) => {
 export function buildIndex(lines, info) {
   // "Municipality of Jasper" is also listed as "Jasper".
   const all = [...lines, ...shortNameLines(lines)];
-  const bytes = build(all.map((line) => ({ key: placeKey(line), score: rank(line), data: line })), { meta: { ...info, places: lines.length }, keyOf: placeKey });
+  // Ranked by placeScore, which the summaries keep the best of, for short
+  // queries; neither key nor score is stored, as both come from the line.
+  const bytes = build(all.map((line) => ({ key: placeKey(line), score: placeScore(line), data: line })), {
+    meta: { ...info, places: lines.length },
+    keyOf: placeKey,
+    scoreOf: placeScore,
+  });
   const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
   return { bytes, name: `places-${hash}.bin` };
 }

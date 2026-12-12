@@ -6,26 +6,44 @@ import { gunzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DuckDBInstance } from "@duckdb/node-api";
-import { placeLine, indexLines, exportPlaces } from "../tools/place-index.mjs";
-import { parsePlace } from "../src/places.js";
+import { open } from "prefixshards";
+import { placeLine, indexLines, exportPlaces, buildIndex } from "../tools/place-index.mjs";
+import { parsePlace, placeKey, placeScore } from "../src/places.js";
 
 const row = (o) => ({ name_en: null, kind: "city", town: null, region: "Bavaria", country: "Germany", w: 11.36, s: 48.06, e: 11.72, n: 48.25, qrank: 1e6, population: 1.5e6, wikidata: null, ...o });
 
 test("a line has its Wikidata item and display name at the end; empty ones are left off", () => {
   const base = { osm: "r1", name: "Munich", kind: "city", context: "Bavaria, Germany", bbox: [11.36, 48.06, 11.72, 48.25], qrank: 1e6, population: 1.5e6 };
-  assert.equal(placeLine(base), "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,11.72,48.25\t18\t12");
-  assert.equal(placeLine({ ...base, wikidata: "Q1726" }), "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,11.72,48.25\t18\t12\tQ1726");
-  assert.equal(placeLine({ ...base, name: "München", display: "Munich" }), "r1\tMünchen\t8\tBavaria, Germany\t11.36,48.06,11.72,48.25\t18\t12\t\tMunich");
+  assert.equal(placeLine(base), "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12");
+  assert.equal(placeLine({ ...base, wikidata: "Q1726" }), "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12\tQ1726");
+  assert.equal(placeLine({ ...base, name: "München", display: "Munich" }), "r1\tMünchen\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12\t\tMunich");
 });
 
 test("a line is read with or without the new columns", () => {
-  const old = parsePlace("r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,11.72,48.25\t18\t12");
+  const old = parsePlace("r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12");
   assert.equal(old.wikidata, "");
   assert.equal(old.display, "");
-  const alias = parsePlace("r1\tMünchen\t8\tBavaria, Germany\t11.36,48.06,11.72,48.25\t18\t12\tQ1726\tMunich");
+  const alias = parsePlace("r1\tMünchen\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12\tQ1726\tMunich");
   assert.deepEqual([alias.name, alias.kind, alias.wikidata, alias.display], ["München", "city", "Q1726", "Munich"]);
   // Columns added after these are ignored.
   assert.equal(parsePlace("r1\tMunich\t8\t\t0,0,1,1\t0\t0\tQ1\t\tlater").wikidata, "Q1");
+});
+
+test("a box is stored as its corner, width and height, and read back as its edges", () => {
+  const line = placeLine({ osm: "r1", name: "Fiji", kind: "country", bbox: [-180.0004, -21.7059, 179.9996, -12.4611], qrank: 0, population: 0 });
+  assert.equal(line.split("\t")[4], "-180,-21.706,360,9.245");
+  assert.deepEqual(parsePlace(line).bbox, [-180, -21.706, 180, -12.461]);
+  // Whatever the edges, to 3 decimals, they come back exactly.
+  for (let i = 0; i < 1000; i++) {
+    const r = (x) => Math.round(x * 1e3) / 1e3;
+    const w = r(Math.random() * 360 - 180), s = r(Math.random() * 180 - 90);
+    const bbox = [w, s, r(w + Math.random() * 10), r(s + Math.random() * 10)];
+    assert.deepEqual(parsePlace(placeLine({ osm: "r1", name: "x", kind: "city", bbox })).bbox, bbox);
+  }
+});
+
+test("a line's score is from its buckets", () => {
+  assert.equal(placeScore("r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t18\t12\tQ1726"), 18 * 10 + 12 * 3);
 });
 
 test("a place is also listed under its local name, showing its English one", () => {
@@ -73,4 +91,23 @@ test("every place as a table, a row each", async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the index stores neither key nor score, and is read back with placeKey and placeScore", async () => {
+  const lines = indexLines([
+    row({ osm: "r1", name: "München", name_en: "Munich", qrank: 1e6, population: 1.5e6 }),
+    row({ osm: "r2", name: "Münster", qrank: 1e4, population: 3e5 }),
+    row({ osm: "r3", name: "Munich", region: "North Dakota", country: "United States", qrank: 100, population: 200 }),
+  ]);
+  const { bytes } = buildIndex(lines, { source: "test" });
+  const fetch = async (url, init) => {
+    const [a, b] = /^bytes=(\d+)-(\d+)$/.exec(init.headers.Range).slice(1).map(Number);
+    const part = bytes.subarray(a, Math.min(b + 1, bytes.length));
+    return new Response(part, { status: 206, headers: { "content-range": `bytes ${a}-${a + part.length - 1}/${bytes.length}` } });
+  };
+  await assert.rejects(open("x", { fetch, keyOf: placeKey }), /scoreOf/);
+  const index = await open("x", { fetch, keyOf: placeKey, scoreOf: placeScore });
+  const found = (await index.lookup("mun")).records.map((r) => [parsePlace(r.text).osm, parsePlace(r.text).name, r.score]);
+  assert.deepEqual(found, [["r1", "München", placeScore(lines[0])], ["r1", "Munich", placeScore(lines[0])], ["r2", "Münster", placeScore(lines[1])], ["r3", "Munich", placeScore(lines[2])]]);
+  assert.deepEqual(parsePlace((await index.lookup("munster")).records[0].text).bbox, [11.36, 48.06, 11.72, 48.25]);
 });

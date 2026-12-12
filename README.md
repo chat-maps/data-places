@@ -46,11 +46,13 @@ The index is one [prefixshards](https://github.com/chat-maps/prefixshards) file.
 | `name` | OSM: `name:en`, else `name` |
 | `kind` | derived: an index into `KINDS`, from `boundary`, `admin_level` and `place`, from the boundary's place node, or from the destination's tags |
 | `context` | derived: the town (for parks, destinations and parts of places), then the region and country, found by which boundaries contain it |
-| `w,s,e,n` | derived: the bounding box, to 3 decimals (approximate for point-only places) |
+| `w,s,width,height` | derived: the bounding box, its west and south edges then its width and height, in degrees to 3 decimals (approximate for point-only places) |
 | `qrankBucket` | derived from [Wikidata QRank](https://qrank.toolforge.org) (CC0): ⌊3·log₁₀ QRank⌋ |
 | `populationBucket` | derived from OSM `population`: ⌊2·log₁₀ population⌋ |
 | `wikidata` | OSM `wikidata` (`Q1726`), else its place node's; empty when it has none |
 | `display` | the name to show when it isn't the line's own: on a line under a place's local name, its English name. Empty on other lines |
+
+Neither the key nor the line's score is stored: both are worked out from the line (`placeKey` and `placeScore` in `src/places.js`, passed to prefixshards' `open`). The score is 10·`qrankBucket` + 3·`populationBucket`.
 
 Some places get extra lines under other names:
 - **Local names:** a place whose `name` differs from its `name:en` is also listed under `name`, with `display` set to the English name. "munchen" finds München, shown as "Munich (München)". Only English and local names are indexed.

@@ -19,6 +19,6 @@
   "devDependencies": {
     "@duckdb/node-api": "^2.0.1-r.1",
     "flatgeobuf": "4.7.0",
-    "prefixshards": "https://codeload.github.com/chat-maps/prefixshards/tar.gz/cdcb64cec65e63883f54f2004291b8cae5979915"
+    "prefixshards": "https://codeload.github.com/chat-maps/prefixshards/tar.gz/a7c5bcd1bd93241e6040cb81b99ace41fcb54f08"
   }
 }
