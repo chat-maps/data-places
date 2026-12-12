@@ -1,4 +1,4 @@
-# The demo page on GitHub Pages, from main: demo/ and src/ as in the repo, at
+# The demo page on GitHub Pages, from main, at
 # chat-maps.github.io/data-places/demo/ (the site's root sends you there).
 # Any branch's: raw.githack.com/chat-maps/data-places/<branch>/demo/index.html
 name: Demo page
@@ -26,8 +26,17 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+      # Pages tells browsers to keep files 10 minutes. So that a reload shows
+      # a new deploy at once, the page's CSS and JS, and the library, are
+      # served from a folder named for the commit (v/<commit>/demo/,
+      # v/<commit>/src/), which demo/index.html names: a new deploy, new
+      # addresses.
       - run: |
-          mkdir _site && cp -r demo src _site
+          v=${GITHUB_SHA::12}
+          mkdir -p _site/demo _site/v/$v
+          cp -r demo src _site/v/$v/
+          sed -e "s#href=\"demo.css\"#href=\"../v/$v/demo/demo.css\"#" -e "s#src=\"demo.js\"#src=\"../v/$v/demo/demo.js\"#" demo/index.html > _site/demo/index.html
+          grep -q "v/$v/demo/demo.css" _site/demo/index.html && grep -q "v/$v/demo/demo.js" _site/demo/index.html
           echo '<meta http-equiv="refresh" content="0; url=demo/">' > _site/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
