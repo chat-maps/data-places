@@ -12,9 +12,9 @@ Usage:
       Places whose name starts with the query, best first.
   places boundary <id>... [--kind KIND]
       Outlines as GeoJSON: a Feature for one id, a FeatureCollection for
-      several. An id is an OSM id (r2062153) or a Wikidata item (Q200166);
-      "-" reads ids from stdin, one a line. With --kind, a Wikidata item
-      drawn more than once gives its outline of that kind, if it has one.
+      several. An id is an OSM id (r2062153) or a Wikidata item (Q200166).
+      With --kind, a Wikidata item drawn more than once gives its outline
+      of that kind, if it has one.
   places parents <id>      The places around it, nearest first.
   places children <id>     The places whose nearest parent it is.
   places neighbours <id>   The places next to it.
@@ -71,12 +71,7 @@ if (command === "search") {
   if (!(limit > 0)) usage("--limit: a number");
   print(await searchPlaces(args.join(" "), { near, limit, index: o.places ?? PLACES }));
 } else if (command === "boundary") {
-  let ids = args;
-  if (ids.includes("-")) {
-    let input = "";
-    for await (const chunk of process.stdin) input += chunk;
-    ids = ids.flatMap((id) => (id === "-" ? input.split(/\s+/).filter(Boolean) : [id]));
-  }
+  const ids = args;
   if (!ids.length) usage("boundary: give an id");
   const pick = o.kind ? (cands) => cands.find((c) => c.kind === o.kind) : undefined;
   const found = [];

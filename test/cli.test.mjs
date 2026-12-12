@@ -45,12 +45,11 @@ before(async () => {
 after(() => server.close());
 
 // Runs the CLI: { code, out, err }.
-function run(args, input) {
+function run(args) {
   return new Promise((resolve) => {
-    const child = execFile(process.execPath, [CLI, ...args, "--boundaries", base, "--places", `${base}latest.json`], (err, out, errOut) =>
+    execFile(process.execPath, [CLI, ...args, "--boundaries", base, "--places", `${base}latest.json`], (err, out, errOut) =>
       resolve({ code: err ? err.code : 0, out, err: errOut }),
     );
-    if (input !== undefined) child.stdin.end(input);
   });
 }
 
@@ -62,8 +61,8 @@ test("boundary: one id, a Feature on one line", async () => {
   assert.deepEqual([f.type, f.properties.osm, f.properties.name, f.geometry.type], ["Feature", "r1", "Square", "Polygon"]);
 });
 
-test("boundary: several ids, from the arguments and stdin, a FeatureCollection; one not found exits 1, the rest printed", async () => {
-  const { code, out, err } = await run(["boundary", "r1", "-"], "r4\nr999\n");
+test("boundary: several ids, a FeatureCollection; one not found exits 1, the rest printed", async () => {
+  const { code, out, err } = await run(["boundary", "r1", "r4", "r999"]);
   assert.equal(code, 1);
   const c = JSON.parse(out);
   assert.equal(c.type, "FeatureCollection");
