@@ -6,24 +6,31 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.js"
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    }
   },
   "bin": {
     "places": "bin/places.mjs"
   },
   "files": [
     "src",
-    "bin"
+    "bin",
+    "types"
   ],
   "scripts": {
     "build": "node tools/build-places-osm.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "types": "rm -rf types && tsc -p tsconfig.json"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
     "@duckdb/node-api": "^2.0.1-r.1",
-    "flatgeobuf": "4.7.0"
-  }
+    "flatgeobuf": "4.7.0",
+    "typescript": "^5.9.3"
+  },
+  "types": "types/index.d.ts"
 }

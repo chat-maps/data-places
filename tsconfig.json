@@ -1,0 +1,12 @@
+{
+  "//": "Makes types/ from src/'s comments: npm run types.",
+  "compilerOptions": {
+    "allowJs": true,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "target": "es2022",
+    "module": "nodenext",
+    "outDir": "types"
+  },
+  "files": ["src/index.js"]
+}
