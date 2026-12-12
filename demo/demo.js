@@ -71,11 +71,24 @@ $("q").addEventListener("input", () => {
   clearTimeout(timer);
   timer = setTimeout(search, 120);
 });
+// Up and down move through the results (showing each one's box); Enter
+// goes to the one chosen, or the first.
 $("q").addEventListener("keydown", (e) => {
-  if (e.key !== "Enter") return;
-  const q = $("q").value.trim();
-  if (ID.test(q)) go(q);
-  else $("results").querySelector("li[data-osm]")?.click();
+  const rows = [...$("results").querySelectorAll("li[data-osm]")];
+  const at = rows.findIndex((li) => li.classList.contains("active"));
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!rows.length) return;
+    const next = e.key === "ArrowDown" ? Math.min(at + 1, rows.length - 1) : Math.max(at - 1, 0);
+    rows[at]?.classList.remove("active");
+    rows[next].classList.add("active");
+    rows[next].scrollIntoView({ block: "nearest" });
+    rows[next].onmouseenter?.();
+  } else if (e.key === "Enter") {
+    const q = $("q").value.trim();
+    if (at < 0 && ID.test(q)) go(q);
+    else (rows[at] ?? rows[0])?.click();
+  }
 });
 
 async function search() {
