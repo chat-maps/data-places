@@ -29,10 +29,10 @@ async function call(code, run) {
   const n = requests - r0;
   const kb = (bytes - b0) / 1024;
   $("calls").prepend(el("tr", {},
-    el("td", { textContent: code }),
     el("td", { textContent: n ? String(n) : "0 (already read)" }),
     el("td", { textContent: `${kb.toFixed(1)} KB` }),
-    el("td", { textContent: `${ms} ms` })));
+    el("td", { textContent: `${ms} ms` }),
+    el("td", { textContent: code })));
   while ($("calls").rows.length > 50) $("calls").lastChild.remove();
   return out;
 }

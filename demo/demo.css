@@ -37,7 +37,7 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
 #log table { width: 100%; border-collapse: collapse; font-size: 13px; }
 #log th { position: sticky; top: 0; background: #eaeef2; text-align: left; font-weight: 600; padding: 4px 12px; }
 #log td { padding: 3px 12px; border-top: 1px solid #e3e7eb; white-space: nowrap; }
-#log td:first-child { font-family: ui-monospace, monospace; width: 100%; white-space: normal; }
-#log th:not(:first-child), #log td:not(:first-child) { text-align: right; }
+#log td:last-child { font-family: ui-monospace, monospace; width: 100%; white-space: normal; }
+#log th:not(:last-child), #log td:not(:last-child) { text-align: right; }
 
 .label { background: #fff; padding: 1px 6px; border-radius: 4px; box-shadow: 0 1px 3px #0004; font-weight: 600; white-space: nowrap; }
