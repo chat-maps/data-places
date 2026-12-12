@@ -13,6 +13,12 @@ const outline = await boundaryOf(places[0].osm); // a GeoJSON Feature, or null f
 await neighboursOf("r2062153"); // Kitchener's: [{ osm: "r2062152", name: "Cambridge", kind, bbox, centre }, ...]
 ```
 
+`boundaryOf` also takes a Wikidata item, `boundaryOf("Q200166")`, and so do the three below. Where OSM draws one item more than once (a city and the district around it, a park that's also a protected area), it gives the one `searchPlaces` gives for that item, and lists the others in `properties.alternatives` (`[{ osm, kind, admin_level }]`). Knowing upfront which you want, say so with `pick`, and only that one is read:
+
+```js
+await boundaryOf("Q123", { pick: (cands) => cands.find((c) => c.kind === "county") }); // null if none is
+```
+
 `parentsOf`, `childrenOf` and `neighboursOf` read only the place's own feature: each related place comes as a summary (`osm`, `name`, `kind`, `bbox`, and `centre`, the point furthest inside it, for a label). Ask `boundaryOf(summary.osm)` for its outline.
 
 The package exports `searchPlaces`, `boundaryOf`, `parentsOf`, `neighboursOf`, `childrenOf`, `normalize` (how a query and a name are compared), `KINDS`, `REGION_ABBR`, and the data's addresses `PLACES` and `BOUNDARIES`. Everything else is internal.
@@ -105,7 +111,7 @@ The file is the polygons of the places in the index that have one, plus parts of
 
 - **`boundaries.json`, the pointer:** names the current build's files and lists the id index's pages.
 - **`boundaries-<hash>.fgb`:** a FlatGeobuf with a spatial index. Polygons are simplified to about 10 m.
-- **`boundaries-<hash>.idx`:** a line per feature, `<osm>\t<offset>\t<length>`, sorted by id and cut into 16 KB pages. Finding one outline is one read of a page plus one of the feature.
+- **`boundaries-<hash>.idx`:** a line per feature, `<osm>\t<offset>\t<length>`, and one per feature with a Wikidata item, `<Q…>\t<offset>\t<length>\t<osm>\t<kind>\t<admin_level>` (an item's lines together, best first, never split across pages); sorted by id and cut into 16 KB pages. Finding one outline is one read of a page plus one of the feature.
 
 Each feature has:
 

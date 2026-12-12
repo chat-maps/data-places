@@ -86,7 +86,7 @@ export function indexLines(rows) {
 
 // A place's kind, best first, for choosing among rows with one Wikidata item:
 // a town over the municipality around it, over a park, over a part.
-const KIND_ORDER = `CASE WHEN kind IN ('megacity', 'city', 'town', 'village', 'hamlet') THEN 0
+export const KIND_ORDER = `CASE WHEN kind IN ('megacity', 'city', 'town', 'village', 'hamlet') THEN 0
   WHEN kind IN ('country', 'dependency', 'region', 'county', 'localadmin', 'locality') THEN 1
   WHEN kind IN ('ski_area', 'university', 'park', 'protected_area') THEN 2 ELSE 3 END`;
 

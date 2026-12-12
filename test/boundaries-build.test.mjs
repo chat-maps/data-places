@@ -21,8 +21,8 @@ test("the boundary file has districts and neighbourhoods, with parents and neigh
     (1, 'Town', NULL, 'city', 'administrative', 8, 'Q1', 1000, NULL, ${box(0, 0, 4, 4)}),
     (2, 'Other', NULL, 'town', 'administrative', 8, NULL, 500, NULL, ${box(4, 0, 8, 4)})`);
   await run(`CREATE TABLE q AS SELECT 'Q1' AS wikidata, 20 AS qrank`);
-  // A park in Old Quarter.
-  await run(`CREATE TABLE dk AS SELECT 'w20' AS osm, 'Park' AS name, NULL::VARCHAR AS name_en, 'park' AS kind, NULL::VARCHAR AS wikidata, NULL::INTEGER AS qrank, '{"leisure":"park","name":"Park"}' AS tags, ${box(0.8, 0.8, 1.2, 1.2)} AS g`);
+  // A park in Old Quarter (with Town's Wikidata item, as OSM sometimes has it).
+  await run(`CREATE TABLE dk AS SELECT 'w20' AS osm, 'Park' AS name, NULL::VARCHAR AS name_en, 'park' AS kind, 'Q1' AS wikidata, NULL::INTEGER AS qrank, '{"leisure":"park","name":"Park"}' AS tags, ${box(0.8, 0.8, 1.2, 1.2)} AS g`);
   // Every relation: the places, their parts, and some that aren't parts.
   await run(`CREATE TABLE rels (oid BIGINT, name VARCHAR, name_en VARCHAR, lvl INTEGER, boundary VARCHAR, place VARCHAR, population BIGINT, wikidata VARCHAR, tags VARCHAR)`);
   await run(`INSERT INTO rels VALUES
@@ -109,6 +109,12 @@ test("the boundary file has districts and neighbourhoods, with parents and neigh
     assert.deepEqual([f.r11.label_lon, f.r11.label_lat], [3, 1]);
     assert.equal(f.r2.label_lon, undefined);
     assert.deepEqual(list("r2", "sets"), []);
+
+    // The id index: each feature by osm id, and by its Wikidata item too:
+    // Town and the park with its item, the town first.
+    const idx = readFileSync(join(dir, "boundaries.idx"), "utf8").split("\n").filter(Boolean).map((l) => l.split("\t"));
+    assert.deepEqual(idx.filter((l) => l[0].startsWith("Q")).map((l) => [l[0], ...l.slice(3)]), [["Q1", "r1", "city", "8"], ["Q1", "w20", "park", ""]]);
+    assert.equal(idx.find((l) => l[0] === "Q1")[1], idx.find((l) => l[0] === "r1")[1], "at Town's feature");
 
     // A list's places are summaries: name, kind, box and centre (the point
     // furthest inside: Town's is its middle, the park's too).
