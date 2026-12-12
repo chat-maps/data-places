@@ -1,30 +1,45 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-body { display: flex; font: 14px/1.45 system-ui, sans-serif; color: #1f2328; }
-aside { width: 380px; flex: none; overflow-y: auto; padding: 16px; border-right: 1px solid #d0d7de; }
-main { flex: 1; }
+body {
+  display: grid; grid-template: "find map place" 1fr "log log log" 150px / 300px 1fr 320px;
+  font: 14px/1.45 system-ui, sans-serif; color: #1f2328;
+}
+#find { grid-area: find; display: flex; flex-direction: column; min-height: 0; padding: 16px; border-right: 1px solid #d0d7de; }
+#map { grid-area: map; min-width: 0; }
+#place { grid-area: place; display: flex; flex-direction: column; min-height: 0; padding: 16px; border-left: 1px solid #d0d7de; }
+#log { grid-area: log; overflow-y: auto; border-top: 1px solid #d0d7de; background: #f6f8fa; }
+
 h1 { font-size: 20px; margin: 0 0 4px; }
-h2 { font-size: 14px; margin: 16px 0 4px; }
-header p { margin: 0 0 16px; color: #59636e; }
-label { display: block; font-weight: 600; margin: 12px 0 4px; }
-input { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid #d0d7de; border-radius: 6px; }
-.row { display: flex; gap: 6px; }
-button { font: inherit; padding: 6px 12px; border: 1px solid #d0d7de; border-radius: 6px; background: #f6f8fa; cursor: pointer; white-space: nowrap; }
-.examples { margin: 4px 0 0; color: #59636e; font-size: 13px; }
+header p { margin: 0 0 12px; color: #59636e; }
 a { color: #0969da; }
-ol, ul { list-style: none; margin: 0; padding: 0; }
-#results li, .list li { padding: 4px 6px; border-radius: 4px; cursor: pointer; }
-#results li:hover, #results li.active, .list li:hover { background: #ddf4ff; }
+input { width: 100%; font: inherit; padding: 7px 9px; border: 1px solid #d0d7de; border-radius: 6px; }
+.examples { margin: 6px 0 10px; color: #59636e; font-size: 13px; }
+.hint { color: #59636e; }
+.error { color: #cf222e; }
 .kind { color: #59636e; font-size: 12px; }
 .context { color: #59636e; }
-#place { margin-top: 16px; padding-top: 8px; border-top: 1px solid #d0d7de; }
-#place h2 { font-size: 17px; margin: 0; }
-#place .note { color: #59636e; margin: 2px 0 8px; }
-.list { max-height: 180px; overflow-y: auto; }
-pre { background: #f6f8fa; padding: 8px; border-radius: 6px; white-space: pre-wrap; font-size: 12px; margin: 0; }
-#stats { color: #59636e; font-size: 13px; margin: 4px 0 0; }
-.error { color: #cf222e; }
-@media (max-width: 760px) {
-  body { flex-direction: column-reverse; }
-  aside { width: auto; height: 55%; border-right: none; border-top: 1px solid #d0d7de; }
-}
+
+ol, ul { list-style: none; margin: 0; padding: 0; }
+#results { overflow-y: auto; min-height: 0; }
+#results li, .list li { padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+#results li:hover, #results li.active, .list li:hover { background: #ddf4ff; }
+
+#place h2 { font-size: 18px; margin: 0; }
+#place .note { color: #59636e; margin: 2px 0 10px; }
+#place h3 { font-size: 13px; margin: 0 0 2px; }
+.alternatives { margin-bottom: 10px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid #d0d7de; }
+.tabs button { font: inherit; font-size: 13px; padding: 5px 10px; border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: none; cursor: pointer; color: #59636e; }
+.tabs button[aria-selected="true"] { border-color: #d0d7de; background: #fff; color: #1f2328; font-weight: 600; margin-bottom: -1px; }
+.tabs button:disabled { cursor: default; opacity: 0.5; }
+.list li.group { cursor: default; background: none; padding: 8px 6px 2px; font-size: 12px; font-weight: 600; color: #59636e; text-transform: capitalize; }
+.list li.group:first-child { padding-top: 2px; }
+.list { flex: 1; overflow-y: auto; min-height: 0; padding-top: 4px; }
+
+#log table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#log th { position: sticky; top: 0; background: #eaeef2; text-align: left; font-weight: 600; padding: 4px 12px; }
+#log td { padding: 3px 12px; border-top: 1px solid #e3e7eb; white-space: nowrap; }
+#log td:last-child { font-family: ui-monospace, monospace; width: 100%; white-space: normal; }
+#log th:not(:last-child), #log td:not(:last-child) { text-align: right; }
+
+.label { background: #fff; padding: 1px 6px; border-radius: 4px; box-shadow: 0 1px 3px #0004; font-weight: 600; white-space: nowrap; }

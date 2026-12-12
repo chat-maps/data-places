@@ -4,40 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>data-places: OpenStreetMap places and their outlines, from static files</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="demo.css">
 </head>
 <body>
-<aside>
+<aside id="find">
   <header>
     <h1>data-places</h1>
-    <p>Search OpenStreetMap's places as you type, and get their outlines, from static files: no server, no API key. A JavaScript library and a command line. <a href="https://github.com/chat-maps/data-places">Source and docs</a>.</p>
+    <p>Search OpenStreetMap as you type and get boundary outlines. Backed by static files on R2, see <a href="https://github.com/chat-maps/data-places">source and docs</a>.</p>
   </header>
-
-  <label for="q">Search a place</label>
-  <input id="q" type="search" placeholder="kitchener, krakow, victoria bc…" autocomplete="off" spellcheck="false">
+  <input id="q" type="search" placeholder="A place's name, or its id: Q31487, r2062153" autocomplete="off" spellcheck="false" aria-label="Search a place, or look one up by Wikidata or OSM id">
+  <p class="examples">Try <a href="#Q31487">Q31487</a> (Kraków, drawn twice in OSM), <a href="#Q90">Q90</a>, <a href="#r2062153">r2062153</a>, <a href="#Q16">Q16</a>.</p>
   <ol id="results"></ol>
-
-  <form id="by-id">
-    <label for="id">Or look one up by Wikidata or OSM id</label>
-    <div class="row">
-      <input id="id" placeholder="Q31487, r2062153" autocomplete="off" spellcheck="false">
-      <button>Look up</button>
-    </div>
-    <p class="examples">Try <a href="#Q31487">Q31487</a> (Kraków, drawn twice in OSM), <a href="#Q90">Q90</a>, <a href="#r2062153">r2062153</a>, <a href="#Q16">Q16</a>.</p>
-  </form>
-
-  <section id="calls" hidden>
-    <h2>What it did</h2>
-    <pre id="code"></pre>
-    <p id="stats"></p>
-  </section>
-
-  <section id="place" hidden></section>
-
 </aside>
+
 <main id="map"></main>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<aside id="place">
+  <p class="hint">Search for a place, or look one up by id, to see its outline and the places around it.</p>
+</aside>
+
+<footer id="log">
+  <table>
+    <thead><tr><th>Requests</th><th>Read</th><th>Took</th><th>Call</th></tr></thead>
+    <tbody id="calls"></tbody>
+  </table>
+</footer>
+<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
 <script type="module" src="demo.js"></script>
 </body>
 </html>

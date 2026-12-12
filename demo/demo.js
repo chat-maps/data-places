@@ -20,35 +20,74 @@ async function counted(url, init) {
   return res;
 }
 
-// One call to the library: shown as code, with what it cost.
+// One call to the library, logged at the bottom with what it cost: newest first.
 async function call(code, run) {
   const [r0, b0] = [requests, bytes];
   const t0 = performance.now();
   const out = await run();
   const ms = Math.round(performance.now() - t0);
-  $("calls").hidden = false;
-  $("code").textContent = code;
   const n = requests - r0;
-  $("stats").textContent = `${n} request${n === 1 ? "" : "s"}, ${((bytes - b0) / 1024).toFixed(1)} KB, ${ms} ms` +
-    (n === 0 ? " (everything it needed was already read)" : "") + `. This page so far: ${requests} requests, ${(bytes / 1024).toFixed(0)} KB.`;
+  const kb = (bytes - b0) / 1024;
+  $("calls").prepend(el("tr", {},
+    el("td", { textContent: n ? String(n) : "0 (already read)" }),
+    el("td", { textContent: `${kb.toFixed(1)} KB` }),
+    el("td", { textContent: `${ms} ms` }),
+    el("td", { textContent: code })));
+  while ($("calls").rows.length > 50) $("calls").lastChild.remove();
   return out;
 }
 
-// The map.
-const map = L.map("map").setView([30, 0], 2);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-}).addTo(map);
-const drawn = L.featureGroup().addTo(map);
-const hover = L.featureGroup().addTo(map);
-const box = ([w, s, e, n]) => L.latLngBounds([s, w], [n, e]);
+// The map: OpenFreeMap's vector tiles, in its muted style, through MapLibre.
+const map = new maplibregl.Map({ container: "map", style: "https://tiles.openfreemap.org/styles/positron", center: [0, 30], zoom: 1.5 });
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+const empty = { type: "FeatureCollection", features: [] };
+const loaded = new Promise((resolve) => map.on("load", () => {
+  map.addSource("outline", { type: "geojson", data: empty });
+  map.addSource("hover", { type: "geojson", data: empty });
+  map.addLayer({ id: "outline-fill", type: "fill", source: "outline", paint: { "fill-color": "#0969da", "fill-opacity": 0.1 } });
+  map.addLayer({ id: "outline-line", type: "line", source: "outline", paint: { "line-color": "#0969da", "line-width": 2 } });
+  map.addLayer({ id: "hover-line", type: "line", source: "hover", paint: { "line-color": "#0969da", "line-width": 1.5, "line-dasharray": [3, 2] } });
+  resolve();
+}));
+const rect = ([w, s, e, n]) => ({ type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] });
+const hover = {
+  show: async (bbox) => { await loaded; map.getSource("hover").setData(rect(bbox)); },
+  clear: async () => { await loaded; map.getSource("hover").setData(empty); },
+};
+// The box around a (Multi)Polygon's outer rings.
+function bounds(geometry) {
+  const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+  let [w, s, e, n] = [180, 90, -180, -90];
+  for (const poly of polys) for (const [x, y] of poly[0]) [w, s, e, n] = [Math.min(w, x), Math.min(s, y), Math.max(e, x), Math.max(n, y)];
+  return [[w, s], [e, n]];
+}
+const label = new maplibregl.Marker({ element: el("div", { className: "label" }), anchor: "left", offset: [6, 0] });
 
-// Search as you type: near the map's centre.
-let typed = 0;
-$("q").addEventListener("input", async () => {
-  const query = $("q").value, mine = ++typed;
-  const c = map.getCenter();
+// One box for both: a name searches as you type (near the map's centre); an
+// id ("Q31487", "r2062153") is looked up on Enter.
+const ID = /^([Qq]|[rwn])\d+$/;
+let typed = 0, timer;
+$("q").addEventListener("input", () => {
+  clearTimeout(timer);
+  timer = setTimeout(search, 120);
+});
+$("q").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const q = $("q").value.trim();
+  if (ID.test(q)) go(q);
+  else $("results").querySelector("li[data-osm]")?.click();
+});
+
+async function search() {
+  const query = $("q").value.trim(), mine = ++typed;
+  if (ID.test(query)) {
+    const li = el("li", { textContent: `Look up ${query} ↵` });
+    li.dataset.osm = query;
+    li.onclick = () => go(query);
+    $("results").replaceChildren(li);
+    return;
+  }
+  const c = map.getCenter().wrap();
   const near = [Number(c.lng.toFixed(2)), Number(c.lat.toFixed(2))];
   try {
     const places = await call(`await searchPlaces(${JSON.stringify(query)}, { near: [${near}] })`, () => searchPlaces(query, { near, fetch: counted }));
@@ -57,35 +96,28 @@ $("q").addEventListener("input", async () => {
       const li = el("li", {},
         el("strong", { textContent: p.name }), " ", el("span", { className: "kind", textContent: p.kind }),
         p.matched ? ` (${p.matched})` : null, el("br"), el("span", { className: "context", textContent: p.context }));
+      li.dataset.osm = p.osm;
       li.onclick = () => go(p.osm);
-      li.onmouseenter = () => hover.clearLayers().addLayer(L.rectangle(box(p.bbox), { weight: 1, fill: false, dashArray: "4" }));
-      li.onmouseleave = () => hover.clearLayers();
+      li.onmouseenter = () => hover.show(p.bbox);
+      li.onmouseleave = () => hover.clear();
       return li;
     }));
   } catch (err) {
     $("results").replaceChildren(el("li", { className: "error", textContent: err.message }));
   }
-});
-
-$("by-id").addEventListener("submit", (e) => {
-  e.preventDefault();
-  go($("id").value.trim());
-});
+}
 
 // A place shown is in the address, so it can be linked to.
-const go = (id) => (location.hash = id);
-addEventListener("hashchange", () => show(decodeURIComponent(location.hash.slice(1))));
-if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1)));
+const go = (id) => (location.hash === `#${id}` ? show(id) : (location.hash = id));
 
 const osmLink = (osm) => `https://www.openstreetmap.org/${{ r: "relation", w: "way", n: "node" }[osm[0]]}/${osm.slice(1)}`;
+let tab = "parents"; // the related list shown, kept from place to place
 
 async function show(id) {
   if (!id) return;
-  $("id").value = id;
-  hover.clearLayers();
+  hover.clear();
   const panel = $("place");
-  panel.hidden = false;
-  panel.replaceChildren(el("p", { className: "note", textContent: `Looking up ${id}…` }));
+  panel.replaceChildren(el("p", { className: "hint", textContent: `Looking up ${id}…` }));
   let f;
   try {
     f = await call(`await boundaryOf(${JSON.stringify(id)})`, () => boundaryOf(id, { fetch: counted }));
@@ -94,42 +126,71 @@ async function show(id) {
     return;
   }
   if (!f) {
-    panel.replaceChildren(el("p", { className: "note", textContent: `${id}: no outline. ${/^n/.test(id) ? "OSM has this place only as a point." : "Nothing by that id in the boundary file."}` }));
+    panel.replaceChildren(el("p", { className: "hint", textContent: `${id}: no outline. ${/^n/.test(id) ? "OSM has this place only as a point." : "Nothing by that id in the boundary file."}` }));
     return;
   }
   const p = f.properties;
-  drawn.clearLayers().addLayer(L.geoJSON(f, { style: { weight: 2, color: "#0969da", fillOpacity: 0.1 } }));
-  drawn.addLayer(L.circleMarker([p.centre_lat, p.centre_lon], { radius: 4, weight: 1 }).bindTooltip(p.name ?? p.osm, { permanent: true, direction: "right" }));
-  map.fitBounds(drawn.getBounds(), { padding: [20, 20] });
+  await loaded;
+  map.getSource("outline").setData(f);
+  label.getElement().textContent = p.name ?? p.osm;
+  label.setLngLat([p.centre_lon, p.centre_lat]).addTo(map);
+  map.fitBounds(bounds(f.geometry), { padding: 30, duration: 800 });
 
   const download = el("a", { textContent: "GeoJSON", download: `${p.osm}.geojson`, href: URL.createObjectURL(new Blob([JSON.stringify(f)], { type: "application/geo+json" })) });
+  const lists = { parents: ["Inside", p.parents], neighbours: ["Next to", p.neighbours], children: ["Contains", p.children] };
+  const body = el("ul", { className: "list" });
+  const buttons = Object.entries(lists).map(([key, [title, places]]) => {
+    const b = el("button", { textContent: `${title} ${places?.length ?? 0}`, disabled: !places?.length });
+    b.onclick = () => {
+      tab = key;
+      for (const x of buttons) x.setAttribute("aria-selected", x === b);
+      body.replaceChildren(...(key === "parents" ? items(places) : grouped(places)));
+    };
+    return b;
+  });
   panel.replaceChildren(
     el("h2", { textContent: p.name ?? p.osm }),
     el("p", { className: "note" },
       [p.kind, p.admin_level != null ? `admin level ${p.admin_level}` : null, p.population ? `population ${p.population.toLocaleString()}` : null].filter(Boolean).join(" · "), el("br"),
       el("a", { href: osmLink(p.osm), textContent: p.osm }),
       p.wikidata ? " · " : null, p.wikidata ? el("a", { href: `https://www.wikidata.org/wiki/${p.wikidata}`, textContent: p.wikidata }) : null,
-      " · ", download, ` · ${f.geometry.type}`),
-    p.alternatives?.length ? list(`OSM also draws ${p.wikidata} as`, p.alternatives.map((a) => ({ osm: a.osm, name: a.osm, kind: [a.kind, a.admin_level != null ? `L${a.admin_level}` : ""].filter(Boolean).join(" ") })),
-      `boundaryOf("${p.wikidata}", { pick: (cands) => cands.find((c) => c.kind === "${p.alternatives[0].kind}") })`) : null,
-    list("Inside", p.parents, `await parentsOf("${p.osm}")`),
-    list("Next to", p.neighbours, `await neighboursOf("${p.osm}")`),
-    list("Contains", p.children, `await childrenOf("${p.osm}")`),
+      " · ", download),
+    p.alternatives?.length ? el("div", { className: "alternatives" },
+      el("h3", { textContent: `OSM also draws ${p.wikidata} as` }),
+      el("ul", { className: "list" }, ...items(p.alternatives.map((a) => ({ osm: a.osm, name: a.osm, kind: [a.kind, a.admin_level != null ? `L${a.admin_level}` : ""].filter(Boolean).join(" ") }))))) : null,
+    el("div", { className: "tabs", role: "tablist" }, ...buttons),
+    body,
   );
+  // The tab last chosen, or the first with places in it.
+  const keys = Object.keys(lists);
+  const open = lists[tab][1]?.length ? tab : keys.find((k) => lists[k][1]?.length);
+  if (open) { const was = tab; buttons[keys.indexOf(open)].click(); tab = was; }
 }
 
-// A list of related places: hover to see the box, click to go there.
-function list(title, places, code) {
-  if (!places?.length) return null;
-  return el("div", {},
-    el("h2", { textContent: `${title} (${places.length})`, title: code }),
-    el("ul", { className: "list" }, ...places.map((s) => {
-      const li = el("li", {}, s.name ?? s.osm, " ", el("span", { className: "kind", textContent: s.kind }));
-      li.onclick = () => go(s.osm);
-      if (s.bbox) {
-        li.onmouseenter = () => hover.clearLayers().addLayer(L.rectangle(box(s.bbox), { weight: 1, fill: false, dashArray: "4" }));
-        li.onmouseleave = () => hover.clearLayers();
-      }
-      return li;
-    })));
+// A box's area, in square degrees of longitude at the equator: near enough to compare.
+const area = ([w, s, e, n]) => (e - w) * (n - s) * Math.cos(((s + n) / 2) * Math.PI / 180);
+const median = (xs) => xs.sort((a, b) => a - b)[xs.length >> 1];
+
+// Neighbours and children, grouped by kind: the kinds with the biggest
+// places first (by their median box), and in each, by name.
+// (Parents are already in order: nearest first.)
+function grouped(places = []) {
+  const kinds = Map.groupBy(places, (s) => s.kind);
+  return [...kinds].map(([kind, xs]) => ({ kind, xs: xs.toSorted((a, b) => (a.name ?? a.osm).localeCompare(b.name ?? b.osm)), size: median(xs.map((x) => area(x.bbox))) }))
+    .sort((a, b) => b.size - a.size)
+    .flatMap(({ kind, xs }) => [el("li", { className: "group", textContent: `${kind.replace("_", " ")} (${xs.length})` }), ...items(xs, false)]);
 }
+
+// Related places: hover to see the box, click to go there.
+const items = (places = [], kinds = true) => places.map((s) => {
+  const li = el("li", {}, s.name ?? s.osm, " ", kinds ? el("span", { className: "kind", textContent: s.kind }) : null);
+  li.onclick = () => go(s.osm);
+  if (s.bbox) {
+    li.onmouseenter = () => hover.show(s.bbox);
+    li.onmouseleave = () => hover.clear();
+  }
+  return li;
+});
+
+addEventListener("hashchange", () => show(decodeURIComponent(location.hash.slice(1))));
+if (location.hash.length > 1) show(decodeURIComponent(location.hash.slice(1)));
