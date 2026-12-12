@@ -1,9 +1,8 @@
 import { deflateRawSync } from "node:zlib";
-import { normalize, NORMALIZATION } from "./normalize.js";
-import { MAGIC, VERSION, HEADER_BYTES, Writer, shared, toBlobText, shardRange } from "./format.js";
+import { normalize } from "./normalize.js";
+import { MAGIC, VERSION, HEADER_BYTES, Writer, shared, compare, toBlobText, shardRange } from "./format.js";
 
 const utf8 = new TextEncoder();
-const text = new TextDecoder("utf-8", { fatal: true });
 
 /**
  * Build an index file.
@@ -12,10 +11,14 @@ const text = new TextDecoder("utf-8", { fatal: true });
  * bill by the request): a lookup reads up to 256 KB, and is complete a
  * letter or two sooner for it, so later keystrokes need no request.
  *
- * @param {Iterable<{key: string, score: number, data: string|Uint8Array}>} rows
- *   key: the text to find the row by (normalized here). score: a
- *   non-negative integer; higher ranks first. data: returned as is.
- * @param {object} [opts]
+ * @param {Iterable<string>} rows  Lines of text, without line breaks:
+ *   returned as is.
+ * @param {object} opts
+ * @param {(row: string) => string} opts.keyOf  A row's key: the text to find
+ *   it by (normalized here). The reader needs the same function.
+ * @param {(row: string) => number} opts.scoreOf  A row's score: a
+ *   non-negative integer; higher ranks first. The reader needs the same
+ *   function.
  * @param {object} [opts.meta]  JSON stored in the file, returned by the reader.
  * @param {number} [opts.shardBytes=65536]  The rows, in key order, are cut
  *   into shards of at most this, compressed (a row bigger than that gets a
@@ -23,35 +26,28 @@ const text = new TextDecoder("utf-8", { fatal: true });
  * @param {number} [opts.summaryBytes=262144]  A prefix whose shards take
  *   more than this gets a summary: its best rows, read in their place.
  * @param {number} [opts.k=1000]  Rows in a summary.
- * @param {(data: string) => string} [opts.keyOf]  Where a row's key can be
- *   worked out from its data, this does it (normalizing is done after), and
- *   rows it gets right store no key. The reader needs the same function.
- * @param {(data: string) => number} [opts.scoreOf]  Likewise for scores:
- *   rows whose score it gets right store none.
  * @returns {Uint8Array}
  */
 export function build(rows, { meta = {}, shardBytes = 65536, summaryBytes = 262144, k = 1000, keyOf, scoreOf } = {}) {
+  if (typeof keyOf !== "function" || typeof scoreOf !== "function") throw new Error("prefixshards: build needs keyOf and scoreOf");
   const recs = [];
   let dropped = 0;
-  for (const row of rows) {
-    if (!Number.isSafeInteger(row.score) || row.score < 0) throw new Error(`prefixshards: score must be a non-negative integer: ${row.score}`);
-    const data = typeof row.data === "string" ? row.data : text.decode(row.data);
-    if (data.includes("\n")) throw new Error(`prefixshards: data can't hold a line break: ${JSON.stringify(data.slice(0, 80))}`);
-    const key = normalize(row.key);
+  for (const line of rows) {
+    if (typeof line !== "string") throw new Error("prefixshards: a row is a string");
+    if (line.includes("\n")) throw new Error(`prefixshards: a row can't hold a line break: ${JSON.stringify(line.slice(0, 80))}`);
+    const score = scoreOf(line);
+    if (!Number.isSafeInteger(score) || score < 0) throw new Error(`prefixshards: score must be a non-negative integer: ${score}`);
+    const key = normalize(keyOf(line));
     // A key with no letters or digits ("-") would match every query.
     if (!key) {
       dropped++;
       continue;
     }
-    // A row is its key and score (each left out when keyOf or scoreOf gives
-    // it) and its data.
-    const keyKept = keyOf && normalize(keyOf(data)) === key ? "" : key;
-    const scoreKept = scoreOf && scoreOf(data) === row.score ? "" : String(row.score);
-    recs.push({ key, score: row.score, data, line: `${keyKept}\t${scoreKept}\t${data}`, i: recs.length });
+    recs.push({ key, score, line, i: recs.length });
   }
-  recs.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.i - b.i));
-  // Best first, in the order the reader gives (then by data).
-  const byRank = (a, b) => b.score - a.score || (a.key < b.key ? -1 : a.key > b.key ? 1 : a.data < b.data ? -1 : a.data > b.data ? 1 : a.i - b.i);
+  recs.sort((a, b) => compare(a.key, b.key) || a.i - b.i);
+  // Best first, in the order the reader gives (then by the row's text).
+  const byRank = (a, b) => b.score - a.score || compare(a.key, b.key) || compare(a.line, b.line) || a.i - b.i;
 
   // Shards: runs of rows in key order, each nearly as big as fits, cut where
   // the fewest rows before the cut have keys that start the key after it
@@ -114,14 +110,15 @@ export function build(rows, { meta = {}, shardBytes = 65536, summaryBytes = 2621
   toc.uint(summaries.length);
   for (const s of summaries) toc.uint(s.length);
   const keyColumns = (keys) => {
-    let last = "";
-    const n = keys.map((key) => {
+    const encoded = keys.map((key) => utf8.encode(key));
+    let last = new Uint8Array(0);
+    const n = encoded.map((key) => {
       const m = shared(last, key);
       last = key;
       return m;
     });
     for (const m of n) toc.uint(m);
-    keys.forEach((key, i) => toc.bytes(utf8.encode(key.slice(n[i]))));
+    encoded.forEach((key, i) => toc.bytes(key.subarray(n[i])));
   };
   toc.uint(shards.length);
   keyColumns(firsts);
@@ -132,8 +129,8 @@ export function build(rows, { meta = {}, shardBytes = 65536, summaryBytes = 2621
   for (const e of summaryEntries) toc.uint(e.rows);
   const contents = deflateRawSync(toc.done(), { level: 9 });
   const metaBytes = utf8.encode(JSON.stringify({
-    normalization: NORMALIZATION, records: recs.length, dropped, shards: shards.length, summaries: summaries.length, copies,
-    k, summaryBytes, keyOf: Boolean(keyOf), scoreOf: Boolean(scoreOf), meta,
+    records: recs.length, dropped, shards: shards.length, summaries: summaries.length, copies,
+    k, summaryBytes, meta,
   }));
 
   let size = HEADER_BYTES + metaBytes.length + contents.length;
@@ -157,7 +154,7 @@ export function build(rows, { meta = {}, shardBytes = 65536, summaryBytes = 2621
 function lowerBound(recs, prefix, lo = 0, hi = recs.length) {
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (recs[mid].key < prefix) lo = mid + 1;
+    if (compare(recs[mid].key, prefix) < 0) lo = mid + 1;
     else hi = mid;
   }
   return lo;

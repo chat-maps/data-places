@@ -125,8 +125,8 @@ test("openPlaces reads the index, its keys and scores worked out from the lines"
 
 test("openPlaces refuses an index of another line format", async () => {
   const line = placeLine({ osm: "r1", name: "Munich", kind: "city", bbox: [11.36, 48.06, 11.72, 48.25] });
-  const file = (meta) => serve(build([{ key: placeKey(line), score: placeScore(line), data: line }], { meta, keyOf: placeKey, scoreOf: placeScore }));
-  await assert.rejects(openPlaces("x", { fetch: file({ source: "osm" }) }), /of no known format; this reader reads places-2/);
+  const file = (meta) => serve(build([line], { meta, keyOf: placeKey, scoreOf: placeScore }));
+  await assert.rejects(openPlaces("x", { fetch: file({ source: "osm" }) }), /of no known format; this reader reads places-1/);
   await assert.rejects(openPlaces("x", { fetch: file({ format: "places-0" }) }), /is format places-0/);
 });
 
@@ -134,7 +134,7 @@ test("the line format is PLACE_FORMAT's: a change here needs PLACE_FORMAT bumped
   // If this fails, the columns, placeKey or placeScore changed, and files
   // already published would be misread: bump PLACE_FORMAT, then update this.
   const line = placeLine({ osm: "r1", name: "Munich", kind: "city", context: "Bavaria, Germany", bbox: [11.36, 48.06, 11.72, 48.25], qrank: 1e6, population: 1.5e6, wikidata: "Q1726", display: "Munich" });
-  assert.equal(PLACE_FORMAT, "places-2");
+  assert.equal(PLACE_FORMAT, "places-1");
   assert.equal(line, "r1\tMunich\t8\tBavaria, Germany\t11.36,48.06,0.36,0.19\t60\t61\tQ1726\tMunich");
   assert.deepEqual([placeKey(line), placeScore(line)], ["Munich", 36148]);
   assert.deepEqual(parsePlace(line), { osm: "r1", name: "Munich", kind: "city", context: "Bavaria, Germany", bbox: [11.36, 48.06, 11.72, 48.25], q: 60, p: 61, wikidata: "Q1726", display: "Munich" });

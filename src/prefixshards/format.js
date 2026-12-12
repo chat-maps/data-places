@@ -2,11 +2,16 @@
 //
 //   header (16 bytes)  "PSHD", format version, meta length, contents length
 //                      (each a little-endian u32)
-//   meta               JSON: normalization, counts, k, summaryBytes, the
-//                      caller's meta
+//   meta               JSON: counts, k, summaryBytes, the caller's meta
 //   contents           raw DEFLATE of the table of contents (below)
 //   summaries          blobs
 //   shards             blobs
+//
+// A row is a line of text (its data). Its key and score are worked out
+// from it, by the keyOf and scoreOf the caller gives both the builder and
+// the reader. Keys are normalized (normalize.js): letters and digits, never
+// empty; the normalization is part of the format, so changing it changes
+// VERSION. Keys sort in UTF-8 byte order (compare, below).
 //
 // The shards are the rows in key order, cut into runs of about shardBytes
 // compressed. A query reads the shards its prefix may be in (shardRange,
@@ -34,22 +39,14 @@
 //   prefixes with the same rows shares one), and how many longer keys it
 //   summarizes
 //
-// A key column is each key's length shared with the key before it (in
-// UTF-16 units), then the rest of each. Offsets are not stored: each blob
+// A key column is, in UTF-8 bytes, each key's length shared with the key
+// before it, then the rest of each. Offsets are not stored: each blob
 // starts where the one before it ends.
-//
-// Each row is
-//
-//   key \t score \t data
-//
-// with the key left empty where the build's keyOf(data) gives it, and the
-// score where its scoreOf(data) does. Keys are letters and digits, never
-// empty.
 //
 // A blob is raw DEFLATE of lines of text: how many of its rows are copies
 // (they come first), then its rows by column, which compresses better than
 // a line per row (each column's values are alike). A row's fields are its
-// tab-separated parts (key, score, then data's own columns):
+// tab-separated parts:
 //
 //   the number of copies
 //   the number of rows, copies included
@@ -60,7 +57,7 @@
 // (A row with fewer fields leaves no line in the columns it hasn't.)
 export const MAGIC = [0x50, 0x53, 0x48, 0x44]; // "PSHD"
 /** The format the builder writes and the reader reads. */
-export const VERSION = 3;
+export const VERSION = 1;
 export const HEADER_BYTES = 16;
 
 export class Writer {
@@ -98,7 +95,7 @@ export class Reader {
   }
 }
 
-/** A blob's rows (lines "key\tscore\tdata") as its text: by column. */
+/** A blob's rows (lines of data) as its text: by column. */
 export function toColumns(lines) {
   const rows = lines.map((l) => l.split("\t"));
   const out = [String(rows.length), ...rows.map((r) => String(r.length))];
@@ -107,7 +104,7 @@ export function toColumns(lines) {
   return out.join("\n");
 }
 
-/** A blob's text: its copies, then its own rows (lines "key\tscore\tdata"). */
+/** A blob's text: its copies, then its own rows. */
 export function toBlobText(copies, rows) {
   return `${copies.length}\n${toColumns([...copies, ...rows])}`;
 }
@@ -134,13 +131,32 @@ export function fromColumns(text) {
   return rows.map((r) => r.join("\t"));
 }
 
-/** How many UTF-16 units a and b share at the start, never splitting a pair. */
+/** How many bytes a and b (Uint8Arrays) share at the start. */
 export function shared(a, b) {
   let n = 0;
   while (n < a.length && n < b.length && a[n] === b[n]) n++;
-  const c = a.charCodeAt(n - 1);
-  if (n > 0 && c >= 0xd800 && c <= 0xdbff) n--;
   return n;
+}
+
+/**
+ * Compare strings in UTF-8 byte order (which is code point order), not
+ * JavaScript's UTF-16 order: they differ where a character above U+FFFF meets
+ * one from U+E000 to U+FFFF.
+ */
+export function compare(a, b) {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    let x = a.charCodeAt(i);
+    let y = b.charCodeAt(i);
+    if (x === y) continue;
+    // Surrogates (above U+FFFF) sort after U+E000..U+FFFF.
+    if (x >= 0xd800 && y >= 0xd800) {
+      x = x >= 0xe000 ? x - 0x800 : x + 0x2000;
+      y = y >= 0xe000 ? y - 0x800 : y + 0x2000;
+    }
+    return x - y;
+  }
+  return a.length - b.length;
 }
 
 /**
@@ -154,7 +170,7 @@ export function shardRange(firsts, prefix) {
   let hi = firsts.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (firsts[mid] <= prefix) lo = mid + 1;
+    if (compare(firsts[mid], prefix) <= 0) lo = mid + 1;
     else hi = mid;
   }
   const a = Math.max(0, lo - 1);

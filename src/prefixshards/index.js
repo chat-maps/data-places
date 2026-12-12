@@ -1,7 +1,7 @@
-import { normalize, NORMALIZATION } from "./normalize.js";
-import { MAGIC, VERSION, HEADER_BYTES, Reader, fromBlobText, shardRange } from "./format.js";
+import { normalize } from "./normalize.js";
+import { MAGIC, VERSION, HEADER_BYTES, Reader, compare, fromBlobText, shardRange } from "./format.js";
 
-export { normalize, NORMALIZATION };
+export { normalize };
 
 const utf8 = new TextDecoder();
 const bytes = new TextEncoder();
@@ -24,12 +24,11 @@ class Record {
  * @param {typeof fetch} [opts.fetch]
  * @param {number} [opts.initialBytes=98304]  The first request; it usually
  *   holds the whole table of contents (more is read if not).
- * @param {(data: string) => string} [opts.keyOf]  The build's keyOf, if it
- *   had one.
- * @param {(data: string) => number} [opts.scoreOf]  The build's scoreOf, if
- *   it had one.
+ * @param {(row: string) => string} opts.keyOf  The build's keyOf.
+ * @param {(row: string) => number} opts.scoreOf  The build's scoreOf.
  */
 export async function open(url, { fetch = globalThis.fetch, initialBytes = 98304, keyOf, scoreOf } = {}) {
+  if (typeof keyOf !== "function" || typeof scoreOf !== "function") throw new Error("prefixshards: open needs the build's keyOf and scoreOf");
   const index = new Index(url, fetch);
   const head = await index.read(0, Math.max(initialBytes, HEADER_BYTES), true);
   if (head.length < HEADER_BYTES || MAGIC.some((b, i) => head[i] !== b)) throw new Error(`prefixshards: ${url} is not an index file`);
@@ -38,9 +37,6 @@ export async function open(url, { fetch = globalThis.fetch, initialBytes = 98304
   if (version !== VERSION) throw new Error(`prefixshards: ${url} is format ${version}; this reader reads ${VERSION}`);
   const metaLength = view.getUint32(8, true);
   const info = JSON.parse(utf8.decode(await index.read(HEADER_BYTES, metaLength)));
-  if (info.normalization !== NORMALIZATION) throw new Error(`prefixshards: ${url} uses normalization ${info.normalization}; this reader uses ${NORMALIZATION}`);
-  if (info.keyOf && !keyOf) throw new Error(`prefixshards: ${url} was built with keyOf; pass the same function to open`);
-  if (info.scoreOf && !scoreOf) throw new Error(`prefixshards: ${url} was built with scoreOf; pass the same function to open`);
   index.keyOf = keyOf;
   index.scoreOf = scoreOf;
   index.info = info;
@@ -71,8 +67,15 @@ class Index {
     }
     const keys = (n) => {
       const sharedLengths = Array.from({ length: n }, () => r.uint());
-      let last = "";
-      return sharedLengths.map((m) => (last = last.slice(0, m) + utf8.decode(r.bytes())));
+      let last = new Uint8Array(0);
+      return sharedLengths.map((m) => {
+        const rest = r.bytes();
+        const key = new Uint8Array(m + rest.length);
+        key.set(last.subarray(0, m));
+        key.set(rest, m);
+        last = key;
+        return utf8.decode(key);
+      });
     };
     const n = r.uint();
     this.firsts = keys(n); // each shard's first key, in key order
@@ -106,19 +109,13 @@ class Index {
     const found = [];
     for (const r of rows) if (r.key.startsWith(query) || query.startsWith(r.key)) found.push(new Record(r.key, r.score, r.text));
     // Best first; then by key, then by data, so the order never depends on where a row was read from.
-    found.sort((x, y) => y.score - x.score || (x.key < y.key ? -1 : x.key > y.key ? 1 : x.text < y.text ? -1 : x.text > y.text ? 1 : 0));
+    found.sort((x, y) => y.score - x.score || compare(x.key, y.key) || compare(x.text, y.text));
     return { query, complete, records: found };
   }
 
   // A blob's copies and rows, with their keys and scores.
   parse(raw) {
-    const row = (line) => {
-      const a = line.indexOf("\t");
-      const b = line.indexOf("\t", a + 1);
-      const text = line.slice(b + 1);
-      const score = line.slice(a + 1, b);
-      return { key: line.slice(0, a) || normalize(this.keyOf(text)), score: score === "" ? this.scoreOf(text) : Number(score), text };
-    };
+    const row = (text) => ({ key: normalize(this.keyOf(text)), score: this.scoreOf(text), text });
     const { copies, rows } = fromBlobText(utf8.decode(raw));
     return { copies: copies.map(row), rows: rows.map(row) };
   }
