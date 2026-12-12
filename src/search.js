@@ -74,6 +74,9 @@ function score(place, query, near) {
  *   points to add to a place's score, to rank for an application: `exact`
  *   holds the places found whose name is the whole query. (The score is
  *   about 3 points per tenth of a power of ten of QRank.)
+ * @param {(place: object) => boolean} [opts.filter]  keep only the places
+ *   it accepts (as returned: see below), before the limit: e.g.
+ *   `(p) => ["country", "region"].includes(p.kind)`
  * @param {typeof fetch} [opts.fetch]
  * @param {string} [opts.index]  URL of the pointer naming the index file
  *   (default PLACES)
@@ -82,7 +85,7 @@ function score(place, query, near) {
  *   query found it by, if any ("munchen": name "Munich", matched "München").
  *   Empty for a query of one letter or digit.
  */
-export async function searchPlaces(query, { limit = 8, near, within, adjust, fetch: fetchFn = globalThis.fetch, index = PLACES } = {}) {
+export async function searchPlaces(query, { limit = 8, near, within, adjust, filter, fetch: fetchFn = globalThis.fetch, index = PLACES } = {}) {
   const q = normalize(query);
   const c = compact(q);
   if (!c || /^[a-z0-9]$/.test(c)) return []; // wait for a second letter
@@ -109,8 +112,9 @@ export async function searchPlaces(query, { limit = 8, near, within, adjust, fet
     // under the better match.
     .filter((p) => !seen.has(p.osm) && seen.add(p.osm))
     .filter((p) => !within || boxDistanceKm(p.bbox, within.bbox) < within.km)
-    .slice(0, limit)
-    .map(shown);
+    .map(shown)
+    .filter((p) => !filter || filter(p))
+    .slice(0, limit);
 }
 
 // A place found under another of its names, as the place: its name to show

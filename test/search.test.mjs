@@ -116,6 +116,15 @@ test("adjust adds to a place's score, and knows which places are named in full",
   assert.deepEqual(calls.at(-1), []);
 });
 
+test("filter keeps the places it accepts, before the limit", async () => {
+  assert.deepEqual(await ids("waterloo", { filter: (p) => p.kind === "town", limit: 1 }), ["r2"]);
+  assert.deepEqual(await ids("waterloo", { filter: (p) => p.context.endsWith("Canada") }), ["r1", "r3"]);
+  // It sees places as returned: Munich by its own name, found as München.
+  const seen = [];
+  await search("munchen", { filter: (p) => (seen.push([p.name, p.matched]), true) });
+  assert.deepEqual(seen, [["Munich", "München"]]);
+});
+
 // ---- the published index ----
 
 const live = liveIndexFetch();
@@ -172,6 +181,12 @@ test("live: Estonian villages, whose boundary is \"<name> küla\", are found by 
   const hit = await top("sagadi");
   assert.deepEqual([hit?.name, hit?.context], ["Sagadi", "Estonia"]);
   assert.equal((await top("sagadi küla"))?.osm, hit.osm);
+});
+
+test("live: a filter for countries and regions finds them from two letters", async () => {
+  const admin = (p) => ["country", "region"].includes(p.kind);
+  assert.equal((await searchPlaces("ca", { fetch: live, filter: admin }))[0]?.name, "Canada");
+  assert.equal((await searchPlaces("on", { fetch: live, filter: admin }))[0]?.name, "Ontario");
 });
 
 test("live: ski areas, universities and parks are places", async () => {
