@@ -80,6 +80,8 @@ jobs:
           # The pointer last: a reader never sees it name a file not yet there.
           aws s3 cp "$WORK/places/places.json" "$site/latest.json" --content-type application/json --cache-control no-cache --endpoint-url "$R2_ENDPOINT" --only-show-errors
           cat "$WORK/places/places.json"
+          # Index files older than a week, but the current one.
+          tools/prune-places-r2.sh "$WORK/places/places.json"
       - name: Publish the boundary file
         if: inputs.boundaries
         run: tools/publish-boundaries-r2.sh "$WORK/boundaries"
