@@ -34,21 +34,37 @@ async function call(code, run) {
   return out;
 }
 
-// The map.
-const map = L.map("map").setView([30, 0], 2);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-}).addTo(map);
-const drawn = L.featureGroup().addTo(map);
-const hover = L.featureGroup().addTo(map);
-const box = ([w, s, e, n]) => L.latLngBounds([s, w], [n, e]);
+// The map: OpenFreeMap's vector tiles, through MapLibre.
+const map = new maplibregl.Map({ container: "map", style: "https://tiles.openfreemap.org/styles/liberty", center: [0, 30], zoom: 1.5 });
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+const empty = { type: "FeatureCollection", features: [] };
+const loaded = new Promise((resolve) => map.on("load", () => {
+  map.addSource("outline", { type: "geojson", data: empty });
+  map.addSource("hover", { type: "geojson", data: empty });
+  map.addLayer({ id: "outline-fill", type: "fill", source: "outline", paint: { "fill-color": "#0969da", "fill-opacity": 0.1 } });
+  map.addLayer({ id: "outline-line", type: "line", source: "outline", paint: { "line-color": "#0969da", "line-width": 2 } });
+  map.addLayer({ id: "hover-line", type: "line", source: "hover", paint: { "line-color": "#0969da", "line-width": 1.5, "line-dasharray": [3, 2] } });
+  resolve();
+}));
+const rect = ([w, s, e, n]) => ({ type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] });
+const hover = {
+  show: async (bbox) => { await loaded; map.getSource("hover").setData(rect(bbox)); },
+  clear: async () => { await loaded; map.getSource("hover").setData(empty); },
+};
+// The box around a (Multi)Polygon's outer rings.
+function bounds(geometry) {
+  const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+  let [w, s, e, n] = [180, 90, -180, -90];
+  for (const poly of polys) for (const [x, y] of poly[0]) [w, s, e, n] = [Math.min(w, x), Math.min(s, y), Math.max(e, x), Math.max(n, y)];
+  return [[w, s], [e, n]];
+}
+const label = new maplibregl.Marker({ element: el("div", { className: "label" }), anchor: "left", offset: [6, 0] });
 
 // Search as you type: near the map's centre.
 let typed = 0;
 $("q").addEventListener("input", async () => {
   const query = $("q").value, mine = ++typed;
-  const c = map.getCenter();
+  const c = map.getCenter().wrap();
   const near = [Number(c.lng.toFixed(2)), Number(c.lat.toFixed(2))];
   try {
     const places = await call(`await searchPlaces(${JSON.stringify(query)}, { near: [${near}] })`, () => searchPlaces(query, { near, fetch: counted }));
@@ -58,8 +74,8 @@ $("q").addEventListener("input", async () => {
         el("strong", { textContent: p.name }), " ", el("span", { className: "kind", textContent: p.kind }),
         p.matched ? ` (${p.matched})` : null, el("br"), el("span", { className: "context", textContent: p.context }));
       li.onclick = () => go(p.osm);
-      li.onmouseenter = () => hover.clearLayers().addLayer(L.rectangle(box(p.bbox), { weight: 1, fill: false, dashArray: "4" }));
-      li.onmouseleave = () => hover.clearLayers();
+      li.onmouseenter = () => hover.show(p.bbox);
+      li.onmouseleave = () => hover.clear();
       return li;
     }));
   } catch (err) {
@@ -82,7 +98,7 @@ const osmLink = (osm) => `https://www.openstreetmap.org/${{ r: "relation", w: "w
 async function show(id) {
   if (!id) return;
   $("id").value = id;
-  hover.clearLayers();
+  hover.clear();
   const panel = $("place");
   panel.hidden = false;
   panel.replaceChildren(el("p", { className: "note", textContent: `Looking up ${id}…` }));
@@ -98,9 +114,11 @@ async function show(id) {
     return;
   }
   const p = f.properties;
-  drawn.clearLayers().addLayer(L.geoJSON(f, { style: { weight: 2, color: "#0969da", fillOpacity: 0.1 } }));
-  drawn.addLayer(L.circleMarker([p.centre_lat, p.centre_lon], { radius: 4, weight: 1 }).bindTooltip(p.name ?? p.osm, { permanent: true, direction: "right" }));
-  map.fitBounds(drawn.getBounds(), { padding: [20, 20] });
+  await loaded;
+  map.getSource("outline").setData(f);
+  label.getElement().textContent = p.name ?? p.osm;
+  label.setLngLat([p.centre_lon, p.centre_lat]).addTo(map);
+  map.fitBounds(bounds(f.geometry), { padding: 30, duration: 800 });
 
   const download = el("a", { textContent: "GeoJSON", download: `${p.osm}.geojson`, href: URL.createObjectURL(new Blob([JSON.stringify(f)], { type: "application/geo+json" })) });
   panel.replaceChildren(
@@ -127,8 +145,8 @@ function list(title, places, code) {
       const li = el("li", {}, s.name ?? s.osm, " ", el("span", { className: "kind", textContent: s.kind }));
       li.onclick = () => go(s.osm);
       if (s.bbox) {
-        li.onmouseenter = () => hover.clearLayers().addLayer(L.rectangle(box(s.bbox), { weight: 1, fill: false, dashArray: "4" }));
-        li.onmouseleave = () => hover.clearLayers();
+        li.onmouseenter = () => hover.show(s.bbox);
+        li.onmouseleave = () => hover.clear();
       }
       return li;
     })));
