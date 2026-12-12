@@ -86,8 +86,8 @@ test("by Wikidata item, with pick: the one it chooses, read alone", async () => 
   assert.deepEqual(given, [[{ osm: "r8", kind: "county", admin_level: 6 }, { osm: "r10", kind: "localadmin", admin_level: 8 }]]);
   assert.equal(town.properties.osm, "r10");
   assert.deepEqual(town.properties.alternatives, [{ osm: "r8", kind: "county", admin_level: 6 }]);
-  // The header and Township's feature: not County's.
-  assert.equal(asked.filter(([name]) => name === pointer.fgb).length, 2);
+  // One read of the file (the header is in the pointer): Township's feature, not County's.
+  assert.deepEqual(asked.filter(([name]) => name === pointer.fgb).length, 1);
   // Its osm id will do; nothing is none of them.
   assert.equal((await boundaryOf("Q10", { ...opts, pick: () => "r10" })).properties.osm, "r10");
   assert.equal(await boundaryOf("Q10", { ...opts, pick: (cands) => cands.find((c) => c.kind === "country") }), null);
@@ -127,8 +127,8 @@ test("parentsOf: nearest first, from the one feature; not read again once it has
 test("neighboursOf: the places next to it", async () => {
   const { pointer, opts, asked } = fresh();
   assert.deepEqual(ids(await neighboursOf("r1", opts)), ["r4"]);
-  // Two reads of the file: its header and r1's feature, not r4's.
-  assert.equal(asked.filter(([name]) => name === pointer.fgb).length, 2);
+  // One read of the file: r1's feature, not r4's.
+  assert.equal(asked.filter(([name]) => name === pointer.fgb).length, 1);
   assert.deepEqual(await neighboursOf("r8", opts), []);
   assert.equal(await neighboursOf("n5", opts), null);
 });
@@ -168,8 +168,18 @@ test("bytes that aren't the place asked for (an index and file out of step): an 
   assert.equal(asked.filter(([name]) => name === "boundaries.json").length, 2, "the pointer read again before giving up");
 });
 
-test("opening the file reads its header, not the spatial index after it (40 MB in the real one)", async () => {
-  const { pointer, opts, asked } = fresh();
+test("the file's header is in the pointer: a lookup is the pointer, a page of the id index and the feature", async () => {
+  const { pointer, files, opts, asked } = fresh();
+  assert.deepEqual(Buffer.from(pointer.header, "base64"), Buffer.from(files[pointer.fgb].subarray(0, pointer.headerBytes)));
+  assert.equal((await boundaryOf("r4", opts)).properties.name, "East");
+  assert.deepEqual(asked.map(([name]) => name), ["boundaries.json", pointer.idx, pointer.fgb]);
+  assert.notEqual(asked[2][1], 0, "not the header");
+});
+
+test("a pointer without the header (builds before it had one): the header read from the file, not the spatial index after it (40 MB in the real one)", async () => {
+  const { pointer, files, opts, set, asked } = fresh();
+  const { header, ...older } = pointer;
+  set({ ...files, "boundaries.json": new TextEncoder().encode(JSON.stringify(older)) });
   assert.equal((await boundaryOf("r4", opts)).properties.name, "East");
   const [first] = asked.filter(([name]) => name === pointer.fgb);
   assert.equal(first[1], 0);
