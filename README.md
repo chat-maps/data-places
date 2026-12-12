@@ -122,7 +122,7 @@ Places and boundaries share one id style: the OSM type's first letter and its id
 
 The file is the polygons of the places in the index that have one, plus parts of places (districts, wards, neighbourhoods). It's published as three files:
 
-- **`boundaries.json`, the pointer:** names the current build's files and lists the id index's pages.
+- **`boundaries.json`, the pointer:** names the current build's files, lists the id index's pages, and holds the `.fgb`'s header (`header`, base64), so a lookup needn't fetch it.
 - **`boundaries-<hash>.fgb`:** a FlatGeobuf with a spatial index. Polygons are simplified to about 10 m.
 - **`boundaries-<hash>.idx`:** a line per feature, `<osm>\t<offset>\t<length>`, and one per feature with a Wikidata item, `<Q…>\t<offset>\t<length>\t<osm>\t<kind>\t<admin_level>` (an item's lines together, best first, never split across pages); sorted by id and cut into 16 KB pages. Finding one outline is one read of a page plus one of the feature.
 

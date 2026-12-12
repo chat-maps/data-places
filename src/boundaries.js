@@ -48,8 +48,12 @@ function openBuild(fetchFn, base) {
       if (!res.ok) throw new Error(`${base}boundaries.json: HTTP ${res.status}`);
       const pointer = await res.json();
       const url = base + pointer.fgb;
-      // The header only, not the spatial index after it (40 MB).
-      const header = readHeader(await range(fetchFn, url, 0, pointer.headerBytes));
+      // The header: in the pointer, or (builds before it was) its bytes
+      // only, not the spatial index after them (40 MB).
+      const bytes = pointer.header
+        ? Uint8Array.from(atob(pointer.header), (c) => c.charCodeAt(0))
+        : await range(fetchFn, url, 0, pointer.headerBytes);
+      const header = readHeader(bytes);
       return { pointer, header, url, idx: base + pointer.idx, pages: new Map() };
     })();
     p.catch(() => byBase.delete(base)); // try again next time

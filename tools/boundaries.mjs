@@ -275,7 +275,9 @@ export const PAGE_BYTES = 16 * 1024;
 /**
  * The id index and pointer (boundaries.json) for a FlatGeobuf file whose
  * first column is the osm id: { pointer: { version, fgb, idx, headerBytes
- * (the header, without the spatial index after it), featuresStart, count, idxBytes, pages: [[first id, offset in idx], ...] }, idx: bytes }.
+ * (the header, without the spatial index after it), header (those bytes,
+ * base64: a reader needn't fetch them), featuresStart, count, idxBytes,
+ * pages: [[first id, offset in idx], ...] }, idx: bytes }.
  * The published names carry the version: the features' SHA-256, shortened.
  *
  * Each feature has a line "<osm>\t<offset>\t<length>"; with `items`
@@ -319,7 +321,11 @@ export function boundaryIndex(file, { pageBytes = PAGE_BYTES, items = [] } = {})
     }
     const idx = Buffer.concat(lines);
     return {
-      pointer: { version, fgb: `boundaries-${version}.fgb`, idx: `boundaries-${version}.idx`, headerBytes, featuresStart: header.featuresStart, count: header.count, idxBytes: idx.length, pages },
+      pointer: {
+        version, fgb: `boundaries-${version}.fgb`, idx: `boundaries-${version}.idx`, headerBytes,
+        header: Buffer.from(read(0, headerBytes)).toString("base64"),
+        featuresStart: header.featuresStart, count: header.count, idxBytes: idx.length, pages,
+      },
       idx: new Uint8Array(idx.buffer, idx.byteOffset, idx.length),
     };
   } finally {
