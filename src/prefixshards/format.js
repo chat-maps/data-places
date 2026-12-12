@@ -39,9 +39,8 @@
 //   prefixes with the same rows shares one), and how many longer keys it
 //   summarizes
 //
-// A key column is, in UTF-8 bytes, each key's length shared with the key
-// before it, then the rest of each. Offsets are not stored: each blob
-// starts where the one before it ends.
+// A key column is each key, length-prefixed UTF-8. Offsets are not stored:
+// each blob starts where the one before it ends.
 //
 // A blob is raw DEFLATE of lines of text: how many of its rows are copies
 // (they come first), then its rows by column, which compresses better than
@@ -129,13 +128,6 @@ export function fromColumns(text) {
   for (let i = 0; i < widest; i++) for (let r = 0; r < n; r++) if (i < widths[r]) rows[r].push(parts[at++]);
   if (!(n >= 0) || at !== parts.length) throw new Error("prefixshards: corrupt file");
   return rows.map((r) => r.join("\t"));
-}
-
-/** How many bytes a and b (Uint8Arrays) share at the start. */
-export function shared(a, b) {
-  let n = 0;
-  while (n < a.length && n < b.length && a[n] === b[n]) n++;
-  return n;
 }
 
 /**

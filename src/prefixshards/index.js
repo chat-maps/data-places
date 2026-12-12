@@ -65,18 +65,7 @@ class Index {
       blobs.push({ offset: at, length });
       at += length;
     }
-    const keys = (n) => {
-      const sharedLengths = Array.from({ length: n }, () => r.uint());
-      let last = new Uint8Array(0);
-      return sharedLengths.map((m) => {
-        const rest = r.bytes();
-        const key = new Uint8Array(m + rest.length);
-        key.set(last.subarray(0, m));
-        key.set(rest, m);
-        last = key;
-        return utf8.decode(key);
-      });
-    };
+    const keys = (n) => Array.from({ length: n }, () => utf8.decode(r.bytes()));
     const n = r.uint();
     this.firsts = keys(n); // each shard's first key, in key order
     this.shards = this.firsts.map((first) => ({ first, offset: 0, length: r.uint() }));

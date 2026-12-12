@@ -1,6 +1,6 @@
 import { deflateRawSync } from "node:zlib";
 import { normalize } from "./normalize.js";
-import { MAGIC, VERSION, HEADER_BYTES, Writer, shared, compare, toBlobText, shardRange } from "./format.js";
+import { MAGIC, VERSION, HEADER_BYTES, Writer, compare, toBlobText, shardRange } from "./format.js";
 
 const utf8 = new TextEncoder();
 
@@ -103,23 +103,11 @@ export function build(rows, { meta = {}, shardBytes = 65536, summaryBytes = 2621
   summaryEntries.sort((a, b) => (a.prefix < b.prefix ? -1 : 1));
 
   // The contents, by column: summaries' blob lengths; the shards' first keys
-  // (each as the length it shares with the one before, then the rest),
-  // and lengths; the summarized prefixes (likewise), their
-  // blobs and row counts.
+  // and lengths; the summarized prefixes, their blobs and row counts.
   const toc = new Writer();
   toc.uint(summaries.length);
   for (const s of summaries) toc.uint(s.length);
-  const keyColumns = (keys) => {
-    const encoded = keys.map((key) => utf8.encode(key));
-    let last = new Uint8Array(0);
-    const n = encoded.map((key) => {
-      const m = shared(last, key);
-      last = key;
-      return m;
-    });
-    for (const m of n) toc.uint(m);
-    encoded.forEach((key, i) => toc.bytes(key.subarray(n[i])));
-  };
+  const keyColumns = (keys) => keys.forEach((key) => toc.bytes(utf8.encode(key)));
   toc.uint(shards.length);
   keyColumns(firsts);
   for (const n of lengths) toc.uint(n);
