@@ -77,7 +77,7 @@ L.geoJSON(kitchener).addTo(map);
 
 ### Autosuggest
 
-Use the autosuggest endpoint to map names to OSM ids or Wikidata IDs.
+Use the autosuggest endpoint to map names to OSM ids or Wikidata ids.
 
 ```bash
 $ npx @cldellow/places search kitchener --limit 2
@@ -88,7 +88,7 @@ $ npx @cldellow/places search kitchener --limit 2
 
 ### Boundaries
 
-Once you have OSM ids or Wikidata IDs, you can query for properties of that object's boundary.
+Once you have OSM ids or Wikidata ids, you can query for properties of that object's boundary.
 
 ```bash
 $ npx @cldellow/places boundary Q200166
