@@ -166,8 +166,8 @@ test("rows are stored by column, and come back as they went in", () => {
 
 test("refuses a file of another format", async () => {
   const file = build(rows([["Paris", 9]]));
-  new DataView(file.buffer).setUint32(4, 1, true);
-  await assert.rejects(open("x", server(file)), /is format 1; this reader reads 4/);
+  new DataView(file.buffer).setUint32(4, 2, true);
+  await assert.rejects(open("x", server(file)), /is format 2; this reader reads 1/);
 });
 
 test("by default, opening is one request, and a lookup at most one more", async () => {

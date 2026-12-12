@@ -26,7 +26,7 @@ import { fold } from "./prefixshards/normalize.js";
  * change to the columns, placeKey or placeScore: openPlaces then refuses
  * files built with another, rather than misreading them.
  */
-export const PLACE_FORMAT = "places-2";
+export const PLACE_FORMAT = "places-1";
 
 /** The pointer to the current place index ({ url, source, timestamp }), which the Place index workflow writes. */
 export const PLACES = "https://files.furfle.com/site/places/latest.json";

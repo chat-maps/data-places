@@ -57,7 +57,7 @@
 // (A row with fewer fields leaves no line in the columns it hasn't.)
 export const MAGIC = [0x50, 0x53, 0x48, 0x44]; // "PSHD"
 /** The format the builder writes and the reader reads. */
-export const VERSION = 4;
+export const VERSION = 1;
 export const HEADER_BYTES = 16;
 
 export class Writer {

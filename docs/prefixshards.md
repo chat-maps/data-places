@@ -35,23 +35,13 @@ tab-separated column of every row, then the next), which compresses better
 than a row per line.
 
 The defaults favour few requests over few bytes, for hosts that bill by the
-request (S3, R2). For Chat Maps' place index, 1.17 million rows:
-
-| | File | Opening | Typing a place name, a letter at a time | Looking up a whole name |
-|---|---|---|---|---|
-| Format 1: rows by line, 32 KB shards, summaries over 64 KB, 16 KB of exact rows | 55.3 MB | 2 requests | 3.75 requests, 73 KB | 2.45 requests |
-| Format 2, with these defaults | 34.8 MB | 1 request | 1.7 requests, 158 KB | 1 request |
-
-(The format 2 file also stores places' boxes as corner, width and height, and
-leaves out scores worked out from the data, with `scoreOf`.) It has 539
-shards, 63 summaries (a chain of prefixes with the same best rows, like
-"munic", "munici", "municip", shares one) and 24 KB of contents and exact
-rows. The largest read is 244 KB. Format 3 swaps the exact rows for copies
-in the blobs (above): built from the same rows, 1,335 copies, 19 KB more in
-all, 5 KB of contents, and the same requests. Format 4 sorts and front-codes
-keys by UTF-8 bytes rather than JavaScript's UTF-16, and drops the stored
-keys and scores, which the place index already left out. For smaller reads, at the cost of more requests,
-build with smaller `shardBytes` and `summaryBytes`.
+request (S3, R2). For Chat Maps' place index, 1.14 million rows, the file is
+about 34.7 MB in about 530 shards and 62 summaries (a chain of prefixes with
+the same rows, like "munic", "munici", "municip", shares one). Opening it is
+one request (the contents are about 5 KB), and every lookup is at most one
+more: typing a place name a letter at a time takes about 1.7 requests, and
+the largest read is about 250 KB. For smaller reads, at the cost of more
+requests, build with smaller `shardBytes` and `summaryBytes`.
 
 ## Install
 
@@ -109,7 +99,8 @@ higher first. A row is text without line breaks.
 (98304), the first read, which should cover the contents (if it doesn't,
 opening takes a second request).
 
-The reader reads only files of its own format (4); rebuild older files. The key normalization is part of the format.
+The reader reads only files of its own format version (1); rebuild older
+files. The key normalization is part of the format.
 
 Give each build its own URL: shards from two builds don't fit together.
 
