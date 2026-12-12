@@ -1,0 +1,1 @@
+Claude's a lovely bot, but its writing is stilted. Claude must never author READMEs intended for humans by itself. At most, it may propose outlines and rough drafts for editing inside Claude's docs UI.
