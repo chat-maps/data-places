@@ -103,7 +103,7 @@ $ npx @cldellow/places boundary Q31487,Q90 |  jq -s '{type: "FeatureCollection",
 ```
 
 ```bash
-$ npx @cldellow/places neighbours Q1726 | jq -r .name
+$ npx @cldellow/places neighbours Q1726 | jq -r .name  # or parents, children
 
 Landkreis Dachau
 Landkreis München
