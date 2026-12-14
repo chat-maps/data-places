@@ -31,7 +31,10 @@
 //   stands for them.
 // - Destinations: ski areas, universities, parks and protected areas with a
 //   name, 20 ha or more or well known (ski areas whatever their size), each
-//   also under its alt_name, short_name and official_name.
+//   also under its alt_name, short_name and official_name. A ski area is
+//   landuse=winter_sports; else, where none is (issue chat-maps/website#211),
+//   a site=piste relation, outlined around its runs and lifts, or a
+//   recreation ground or sports centre (not a building) for sport=skiing.
 // - Parts of places: districts, neighbourhoods, suburbs and the like drawn as
 //   areas (see tools/place-parts.mjs), found by the boundary file's step.
 // Relations whose rings don't close or cross (China's, mid-edit) are drawn
@@ -48,7 +51,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { closeGaps, readRelations } from "./osm-relations.mjs";
+import { closeGaps, readRelations, readSkiSites } from "./osm-relations.mjs";
 import { indexLines, buildIndex, writeIndex, exportPlaces, onePerItem } from "./place-index.mjs";
 import { writeBoundaries } from "./boundaries.mjs";
 import { insertParts } from "./place-parts.mjs";
@@ -127,7 +130,7 @@ console.log(`OSM data as of ${timestamp}`);
 const destinations = (async () => {
   const destPbf = await make(join(cacheDir, "dest.osm.pbf"), pbf, () =>
     runAsync(["tags-filter", "-O", "-f", "pbf", pbf, "wr/landuse=winter_sports", "wr/amenity=university", "wr/leisure=park,nature_reserve",
-      "wr/boundary=national_park,protected_area"], join(cacheDir, "dest.osm.pbf")));
+      "wr/boundary=national_park,protected_area", "wr/sport=skiing", "r/site=piste"], join(cacheDir, "dest.osm.pbf")));
   return make(join(cacheDir, "dest.geojsonseq"), destPbf, () => {
     const config = join(cacheDir, "dest-export.json");
     // Every tag: the boundary file keeps them.
@@ -159,6 +162,7 @@ const shapes = await make(join(cacheDir, "admin.geojsonseq"), adminPbf, () => {
 // The destinations' osmium pass, finished before DuckDB starts: DuckDB takes
 // most of the memory (an osmium export alongside it got the build killed).
 const destShapes = await destinations;
+const destPbf = join(cacheDir, "dest.osm.pbf");
 const db = await (await DuckDBInstance.create(join(cacheDir, "build.duckdb"))).connect();
 const run = (sql) => db.run(sql);
 const all = async (sql) => (await db.runAndReadAll(sql)).getRowObjectsJson();
@@ -414,6 +418,8 @@ GROUP BY 1`);
 // universities, parks and protected areas ("ski runs at Whistler Blackcomb",
 // "add ubc"; issues chat-maps/website#31, chat-maps/website#32, chat-maps/website#9). A national park is a park.
 step("reading destinations…");
+// Ski resorts mapped as a site=piste relation, outlined (osm-relations.mjs).
+await readSkiSites(run, destPbf);
 await run(`
 CREATE OR REPLACE TABLE d AS
 SELECT *, ST_Area(g) * 111320 * 111320 * cos(radians(ST_Y(ST_Centroid(g)))) / 10000 AS ha FROM (
@@ -427,15 +433,29 @@ SELECT *, ST_Area(g) * 111320 * 111320 * cos(radians(ST_Y(ST_Centroid(g)))) / 10
       lambda x: trim(x)), lambda x: x IS NOT NULL AND x <> '' AND x <> properties->>'name' AND x IS DISTINCT FROM properties->>'name:en')) AS aliases,
     regexp_extract(properties->>'wikidata', '^Q\\d+') AS wikidata,
     CASE WHEN properties->>'landuse' = 'winter_sports' THEN 'ski_area'
+         WHEN properties->>'site' = 'piste' THEN 'ski_area'
+         WHEN list_contains(string_split(properties->>'sport', ';'), 'skiing') AND properties->>'building' IS NULL
+           AND (properties->>'landuse' = 'recreation_ground' OR properties->>'leisure' = 'sports_centre') THEN 'ski_area'
          WHEN properties->>'amenity' = 'university' THEN 'university'
          WHEN properties->>'boundary' = 'national_park' OR properties->>'leisure' = 'park' THEN 'park'
          WHEN properties->>'boundary' = 'protected_area' OR properties->>'leisure' = 'nature_reserve' THEN 'protected_area' END AS kind,
     -- Every tag, for the boundary file.
     json_merge_patch(properties, '{"@type": null, "@id": null}')::VARCHAR AS tags,
     ST_GeomFromGeoJSON(geometry) AS g
-  FROM read_json('${destShapes}', format = 'newline_delimited', maximum_object_size = ${MAX_OBJECT}, columns = {properties: 'JSON', geometry: 'JSON'})
+  FROM (SELECT * FROM read_json('${destShapes}', format = 'newline_delimited', maximum_object_size = ${MAX_OBJECT}, columns = {properties: 'JSON', geometry: 'JSON'})
+    UNION ALL SELECT properties, geometry FROM sites)
   WHERE properties->>'name' IS NOT NULL)
 WHERE kind IS NOT NULL`);
+// A ski area that isn't landuse=winter_sports only where none is: not one
+// mostly in, or around a point in, a landuse=winter_sports area. And a
+// site=piste's outline (a guess) only where no ski area is drawn at all.
+await run(`
+DELETE FROM d WHERE kind = 'ski_area' AND tags::JSON->>'landuse' IS DISTINCT FROM 'winter_sports' AND EXISTS (
+  SELECT 1 FROM d w WHERE w.kind = 'ski_area' AND w.osm <> d.osm AND ST_Intersects(w.g, d.g)
+    AND (w.tags::JSON->>'landuse' = 'winter_sports' OR (d.tags::JSON->>'site' = 'piste' AND w.tags::JSON->>'site' IS DISTINCT FROM 'piste'))
+    AND (ST_Intersects(w.g, ST_PointOnSurface(d.g)) OR ST_Intersects(d.g, ST_PointOnSurface(w.g))
+      OR ST_Area(ST_Intersection(w.g, d.g)) > 0.3 * ST_Area(d.g)))`);
+await run(`DROP TABLE sites`);
 
 step("joining QRank…");
 // Only the items used here: joining all of QRank (millions of rows) twice
