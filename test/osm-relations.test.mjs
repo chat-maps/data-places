@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DuckDBInstance } from "@duckdb/node-api";
-import { closeGaps, readRelations } from "../tools/osm-relations.mjs";
+import { closeGaps, readRelations, readSkiSites } from "../tools/osm-relations.mjs";
 
 const POPULATION = (x) => `TRY_CAST(regexp_replace(regexp_extract(${x}, '^[\\d ,.]*\\d'), '[ ,.]', '', 'g') AS BIGINT)`;
 
@@ -38,4 +38,20 @@ test("closeGaps joins the nearest dangling ends first, each once", () => {
 test("closeGaps leaves gaps longer than the limit, and an odd end over", () => {
   assert.deepEqual(closeGaps([[0, 0], [2, 0]], 100000), []);
   assert.equal(closeGaps([[0, 0], [0.001, 0], [0.002, 0]]).length, 1);
+});
+
+test("readSkiSites outlines a site=piste relation around its runs, lifts, nodes and runs' relations", async () => {
+  // fixtures/ski-sites.osm.pbf: r21 "Hill" has a run (w10), a lift (w11), a node (n4) and a
+  // route=piste (r20, w12 further out); r22 "Tiny" has only two nodes, so isn't outlined.
+  const db = await (await DuckDBInstance.create(":memory:")).connect();
+  await db.run("LOAD spatial");
+  await readSkiSites((s) => db.run(s), new URL("fixtures/ski-sites.osm.pbf", import.meta.url).pathname);
+  const rows = (await db.runAndReadAll(`SELECT properties::VARCHAR AS p, ST_XMin(g) AS w, ST_YMin(g) AS s, ST_XMax(g) AS e, ST_YMax(g) AS n
+    FROM (SELECT properties, ST_GeomFromGeoJSON(geometry) AS g FROM sites)`)).getRowObjectsJson();
+  assert.equal(rows.length, 1);
+  const p = JSON.parse(rows[0].p);
+  assert.deepEqual([p["@type"], p["@id"], p.name, p.site], ["relation", "21", "Hill", "piste"]);
+  // Around all of it (0,0 to 0.03,0.02, from the route's run), 50 m (0.0005°) out.
+  const box = [rows[0].w, rows[0].s, rows[0].e, rows[0].n].map((x) => Math.round(x * 1e4) / 1e4);
+  assert.deepEqual(box, [-0.0005, -0.0005, 0.0305, 0.0205]);
 });

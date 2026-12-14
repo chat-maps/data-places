@@ -39,6 +39,42 @@ FROM osm_members WHERE type = 'way' AND role IN ('outer', 'inner', '')`);
   await run(`DROP TABLE osm_rels; DROP TABLE osm_members`);
 }
 
+/**
+ * Ski resorts mapped as a site=piste relation of their runs and lifts (and
+ * of route=piste relations of runs), in an .osm.pbf that has the members and
+ * the members' members (osmium tags-filter keeps them), into a table sites
+ * (properties: the relation's tags as JSON, with @type and @id; geometry:
+ * GeoJSON), as osmium export writes features: outlined as the hull around
+ * the members, 50 m out. Relations with fewer than 3 points are left out.
+ */
+export async function readSkiSites(run, pbf) {
+  await run(`
+CREATE OR REPLACE TEMP TABLE site_rels AS
+SELECT id, tags, refs, ref_types FROM ST_ReadOSM('${pbf}')
+WHERE kind = 'relation' AND (tags['site'] = 'piste' OR tags['type'] = 'route')`);
+  // Each site's ways and nodes, and those of the relations in it (one level down).
+  await run(`
+CREATE OR REPLACE TEMP TABLE site_members AS
+WITH m AS (SELECT id AS rel, unnest(refs) AS ref, unnest(ref_types)::VARCHAR AS type FROM site_rels),
+s AS (SELECT id FROM site_rels WHERE tags['site'] = 'piste')
+SELECT m.rel AS site, m.ref, m.type FROM m JOIN s ON s.id = m.rel WHERE m.type <> 'relation'
+UNION ALL
+SELECT m.rel, n.ref, n.type FROM m JOIN s ON s.id = m.rel JOIN m n ON n.rel = m.ref AND n.type <> 'relation' WHERE m.type = 'relation'`);
+  await run(`
+CREATE OR REPLACE TEMP TABLE site_nodes AS
+WITH w AS (SELECT id, unnest(refs) AS node FROM ST_ReadOSM('${pbf}') WHERE kind = 'way' AND id IN (SELECT ref FROM site_members WHERE type = 'way')),
+want AS (SELECT s.site, w.node FROM site_members s JOIN w ON s.type = 'way' AND w.id = s.ref
+  UNION SELECT site, ref FROM site_members WHERE type = 'node')
+SELECT want.site, ST_Point(n.lon, n.lat) AS pt FROM want JOIN (SELECT id, lon, lat FROM ST_ReadOSM('${pbf}') WHERE kind = 'node') n ON n.id = want.node`);
+  await run(`
+CREATE OR REPLACE TABLE sites AS
+SELECT to_json(map_concat(r.tags, MAP {'@type': 'relation', '@id': r.id::VARCHAR})) AS properties,
+  ST_AsGeoJSON(ST_Buffer(ST_ConvexHull(ST_Collect(list(s.pt))), 0.0005))::JSON AS geometry
+FROM site_nodes s JOIN site_rels r ON r.id = s.site
+GROUP BY r.id, r.tags HAVING count(DISTINCT s.pt) >= 3`);
+  await run(`DROP TABLE site_rels; DROP TABLE site_members; DROP TABLE site_nodes`);
+}
+
 // Distance in metres between two [lon, lat] points (good enough to rank gaps).
 function metres([x1, y1], [x2, y2]) {
   const k = Math.cos(((y1 + y2) / 2) * (Math.PI / 180));
