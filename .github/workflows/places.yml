@@ -4,12 +4,18 @@
 # (site/places/places.tsv.gz) to the chat-maps R2 bucket,
 # then its pointer, site/places/latest.json, which switches the site to it;
 # and publishes the boundary file the same way unless asked not to. Run by
-# hand.
+# hand. With publish off it's a dry run: nothing goes to R2, and the place
+# index, its table, and the boundary file's pointer and id index are kept as
+# the run's artifact, to compare with what's live first.
 name: Place index
 
 on:
   workflow_dispatch:
     inputs:
+      publish:
+        description: Publish (off for a dry run)
+        type: boolean
+        default: true
       boundaries:
         description: Publish the boundary file too
         type: boolean
@@ -68,7 +74,20 @@ jobs:
           # Disk use now and then, to see how close the build comes.
           while kill -0 $pid 2>/dev/null; do sleep 60; echo "disk: $(du -sh "$WORK" | cut -f1) used, $(df -h --output=avail "$WORK" | tail -1) free"; done
           wait $pid
+      - name: Keep the build (dry run)
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: places
+          path: |
+            ${{ env.WORK }}/places/places-*.bin
+            ${{ env.WORK }}/places/places.tsv.gz
+            ${{ env.WORK }}/places/places.json
+            ${{ env.WORK }}/boundaries/boundaries.json
+            ${{ env.WORK }}/boundaries/*.idx
+          if-no-files-found: error
       - name: Publish the place index
+        if: inputs.publish
         run: |
           set -euo pipefail
           file=$(ls "$WORK"/places/places-*.bin)
@@ -83,5 +102,5 @@ jobs:
           # Index files older than a week, but the current one.
           tools/prune-places-r2.sh "$WORK/places/places.json"
       - name: Publish the boundary file
-        if: inputs.boundaries
+        if: inputs.publish && inputs.boundaries
         run: tools/publish-boundaries-r2.sh "$WORK/boundaries"
