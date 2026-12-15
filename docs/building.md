@@ -8,6 +8,8 @@ The package exports `searchPlaces`, `boundaryOf`, `parentsOf`, `neighboursOf`, `
 ## What's here
 
 - **`tools/build-places-osm.mjs`:** the build. It reads the filtered planet extract, writes the place index (`tools/place-index.mjs`, `tools/place-names.mjs`) and the boundary file (`tools/boundaries.mjs`, `tools/place-parts.mjs`, `tools/osm-relations.mjs`), and uses DuckDB as its working database. Its header says what counts as a place.
+- **`tools/osm-filters.mjs`:** the tags the build's two passes over the extract keep, and the extract's own filter, which is both together.
+- **`tools/make-extract.sh`:** makes the extract from a planet file.
 - **`tools/relayout-place-index.mjs`:** rebuilds the published index from its own lines with the current settings. Use it for a layout or meta change that needs no OSM build. It can't change the line format itself.
 - **`src/places.js`:** the index's line format (`KINDS`, `normalize`, `placeKey`, `placeScore`, `parsePlace`), its id `PLACE_FORMAT`, `openPlaces` to read an index file, and `PLACES`, the pointer's address.
 - **`src/search.js`:** `searchPlaces(query, { limit, near, within, adjust, filter })`, search as you type over the published index: names matched by their start, narrowed by words of context ("waterloo ontario", "victoria bc"), ranked by QRank and population, whole names typed, and nearness. `adjust` lets an application add its own ranking, and `filter` keep only the places it wants (kinds, countries…), before the limit.
@@ -29,6 +31,17 @@ node tools/build-places-osm.mjs --cache DIR --no-upload
 - **Disk:** about 55 GB of scratch space.
 - **Time:** about 3 minutes plus downloads, on a big machine.
 - **Tools:** it downloads the static osmium from [cldellow/osmium-tool](https://github.com/cldellow/osmium-tool), which is several times faster than stock osmium on these files.
+
+## The extract
+
+The build reads `pbfs/chatmaps-areas.osm.pbf` on files.furfle.com, a filtered copy of the planet. To make a new one, from a planet `.osm.pbf`:
+
+```bash
+tools/make-extract.sh planet-latest.osm.pbf chatmaps-areas.osm.pbf
+```
+
+- **Tool:** it runs [cldellow/tag-filter](https://github.com/cldellow/tag-filter), or the binary `TAG_FILTER` names. The script's header gives the same command for stock osmium.
+- **Filter:** `node tools/osm-filters.mjs` prints it. When a pass in the build needs a new tag, add it in `tools/osm-filters.mjs`; the extract's filter picks it up. The extract then needs remaking, and uploading in place of the old one.
 
 `npm test` runs the builders' tests. DuckDB's spatial extension is downloaded on first use.
 
