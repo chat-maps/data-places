@@ -12,8 +12,9 @@
 // --boundaries-out (default out/boundaries/); see tools/boundaries.mjs.
 //
 // Input: the filtered planet extract on R2 (pbfs/chatmaps-areas.osm.pbf, about
-// 2.7 GB: boundaries, places, parks and the like with the ways and nodes they
-// are drawn from), downloaded unless --pbf names a local copy. Uses the static
+// 2.7 GB: what tools/osm-filters.mjs's filters match, with the ways and nodes
+// they are drawn from; tools/make-extract.sh makes it), downloaded unless --pbf
+// names a local copy. Uses the static
 // osmium build from https://github.com/cldellow/osmium-tool (several times
 // faster than stock osmium here), downloaded to the cache folder unless
 // --osmium names another; Linux x86-64 or arm64. Needs about 55 GB of scratch disk
@@ -56,6 +57,7 @@ import { indexLines, buildIndex, writeIndex, exportPlaces, onePerItem } from "./
 import { writeBoundaries } from "./boundaries.mjs";
 import { insertParts } from "./place-parts.mjs";
 import { upload } from "./upload.mjs";
+import { DESTINATIONS_FILTER, PLACES_FILTER } from "./osm-filters.mjs";
 
 const args = process.argv.slice(2);
 const arg = (name, dflt) => {
@@ -129,8 +131,7 @@ console.log(`OSM data as of ${timestamp}`);
 // pass keeps about half of the cores busy).
 const destinations = (async () => {
   const destPbf = await make(join(cacheDir, "dest.osm.pbf"), pbf, () =>
-    runAsync(["tags-filter", "-O", "-f", "pbf", pbf, "wr/landuse=winter_sports", "wr/amenity=university", "wr/leisure=park,nature_reserve",
-      "wr/boundary=national_park,protected_area", "wr/sport=skiing", "r/site=piste"], join(cacheDir, "dest.osm.pbf")));
+    runAsync(["tags-filter", "-O", "-f", "pbf", pbf, ...DESTINATIONS_FILTER], join(cacheDir, "dest.osm.pbf")));
   return make(join(cacheDir, "dest.geojsonseq"), destPbf, () => {
     const config = join(cacheDir, "dest-export.json");
     // Every tag: the boundary file keeps them.
@@ -146,7 +147,7 @@ destinations.catch(() => {});
 // for closed ways and boundary relations (outer and inner members only).
 const adminPbf = await make(join(cacheDir, "admin.osm.pbf"), pbf, () => {
   step("filtering boundaries and places…");
-  execFileSync(osmium, ["tags-filter", "-O", pbf, "nwr/boundary=administrative", "nwr/place", "-o", join(cacheDir, "admin.osm.pbf")], { stdio: "inherit" });
+  execFileSync(osmium, ["tags-filter", "-O", pbf, ...PLACES_FILTER, "-o", join(cacheDir, "admin.osm.pbf")], { stdio: "inherit" });
 });
 const shapes = await make(join(cacheDir, "admin.geojsonseq"), adminPbf, () => {
   step("building shapes…");
