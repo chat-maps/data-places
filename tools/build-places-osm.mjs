@@ -166,7 +166,12 @@ const shapes = await make(join(cacheDir, "admin.geojsonseq"), adminPbf, () => {
 // most of the memory (an osmium export alongside it got the build killed).
 const destShapes = await destinations;
 const destPbf = join(cacheDir, "dest.osm.pbf");
-const db = await (await DuckDBInstance.create(join(cacheDir, "build.duckdb"))).connect();
+// Tables in row groups of 4,096 rows, not DuckDB's 122,880: DuckDB gives a
+// thread a row group at a time, so the boundaries' tables (a few hundred
+// thousand rows, one country's outline costing more than a thousand
+// villages') ran on one or two cores. On a Canada extract, 1:50 to 1:08.
+const db = await (await DuckDBInstance.create(":memory:")).connect();
+await db.run(`ATTACH '${join(cacheDir, "build.duckdb")}' AS build (ROW_GROUP_SIZE 4096); USE build`);
 const run = (sql) => db.run(sql);
 const all = async (sql) => (await db.runAndReadAll(sql)).getRowObjectsJson();
 await run("INSTALL spatial; LOAD spatial; INSTALL sqlite; LOAD sqlite; SET geometry_always_xy = true; SET preserve_insertion_order = false;");
@@ -539,7 +544,8 @@ await onePerItem(run);
 mkdirSync(outDir, { recursive: true });
 await exportPlaces(run, join(outDir, "places.tsv.gz"));
 
-const rows = await all(`SELECT * FROM out ORDER BY osm`);
+// (A place under another of its names is a second row of its osm: after it.)
+const rows = await all(`SELECT * FROM out ORDER BY osm, alias, name`);
 step(`${rows.length} places`);
 
 const lines = indexLines(rows);

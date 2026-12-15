@@ -125,7 +125,7 @@ export async function exportPlaces(run, file) {
 COPY (
   SELECT osm, wikidata, name, name_en, kind, town, region, country, population, qrank,
     round(w, 5) AS w, round(s, 5) AS s, round(e, 5) AS e, round(n, 5) AS n
-  FROM out WHERE NOT alias ORDER BY osm
+  FROM out WHERE NOT alias ORDER BY osm, kind, name
 ) TO '${file}' (FORMAT csv, DELIMITER '\t', HEADER, COMPRESSION gzip)`);
 }
 

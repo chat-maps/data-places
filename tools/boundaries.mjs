@@ -140,34 +140,7 @@ CREATE OR REPLACE TABLE blabel AS
 SELECT 'r' || r.oid AS osm, coalesce(l.g, c.g) AS pt
 FROM rels r LEFT JOIN pts l ON l.oid = r.label LEFT JOIN pts c ON c.oid = r.centre
 WHERE l.oid IS NOT NULL OR c.oid IS NOT NULL`);
-  // A town's sets of parts (issue chat-maps/website#4): for each set (an admin level, or the
-  // places drawn as areas), the parts inside it whatever their nearest parent
-  // (Toronto's wards cut across its former cities, so its children mix both),
-  // their usual kind, and how much of the town they cover (a few scattered
-  // fragments shouldn't be offered as a way to split it). Sets of two or more.
-  // With each part's name (OSM's), a point for it (its label point, else a
-  // point inside its outline) and its area in km² (approximate), so a set
-  // can be shown, grouped and named from the town's feature alone. (Worked
-  // out once a part, into a table: with the outlines in the join, 49 s, not 3.)
-  await run(`
-CREATE OR REPLACE TABLE bpart AS
-SELECT s.osm, coalesce(l.pt, ST_PointOnSurface(s.g)) AS pt, round(s.area * 12392.0 * cos(radians(ST_Y(ST_Centroid(s.g)))), 2) AS km2
-FROM bsub s LEFT JOIN blabel l USING (osm)`);
-  await run(`
-CREATE OR REPLACE TABLE bsets AS
-SELECT osm, to_json(list({set: sset, kind: kind, count: n, coverage: coverage, ids: ids, parts: parts} ORDER BY sset))::VARCHAR AS sets
-FROM (
-  SELECT t.osm, s.sset, mode(s.kind) AS kind, count(*) AS n, least(1, round(sum(s.area) / any_value(t.area), 2)) AS coverage,
-    list(s.osm ORDER BY s.osm) AS ids,
-    list({id: s.osm, name: s.name, name_en: s.name_en, lon: round(ST_X(s.pt), 5), lat: round(ST_Y(s.pt), 5), km2: s.km2} ORDER BY s.osm) AS parts
-  FROM bparents bp
-    JOIN (SELECT s.osm, s.sset, s.kind, s.area, s.name, s.name_en, p.pt, p.km2 FROM bsub s JOIN bpart p USING (osm)) s USING (osm),
-    unnest(cast(bp.parents AS VARCHAR[])) u(par)
-    JOIN bnd t ON t.osm = u.par
-  WHERE list_contains(${SET_TOWNS}, t.kind)
-  GROUP BY t.osm, s.sset HAVING count(*) >= 2)
-GROUP BY osm`);
-  await run(`DROP TABLE bpart`);
+  await writeSets(run);
 
   // Neighbours: admin places of the same level whose borders meet along a
   // stretch (a line, not a corner point). Mostly from the ways the
@@ -267,6 +240,41 @@ ORDER BY wikidata, ${KIND_ORDER}, CASE substr(osm, 1, 1) WHEN 'r' THEN 0 WHEN 'w
   const [{ n, parts }] = await all(`SELECT (SELECT count(*) FROM bnd) AS n, (SELECT count(*) FROM bsub) AS parts`);
   step(`boundaries: ${n} places and ${parts} parts, ${(statSync(fgb).size / 1e9).toFixed(2)} GB (${fgb}), id index ${(idx.length / 1e6).toFixed(1)} MB in ${pointer.pages.length} pages; build ${pointer.version}`);
   return { fgb, pointer };
+}
+
+// A town's sets of parts (issue chat-maps/website#4): for each set (an admin level, or the
+// places drawn as areas), the parts inside it whatever their nearest parent
+// (Toronto's wards cut across its former cities, so its children mix both),
+// their usual kind, and how much of the town they cover (a few scattered
+// fragments shouldn't be offered as a way to split it). Sets of two or more.
+// With each part's name (OSM's), a point for it (its label point, else a
+// point inside its outline) and its area in km² (approximate), so a set
+// can be shown, grouped and named from the town's feature alone. (Worked
+// out once a part, into a table: with the outlines in the join, 49 s, not 3.)
+// From bparents, bsub, blabel and bnd, into a table bsets (osm, sets).
+export async function writeSets(run) {
+  await run(`
+CREATE OR REPLACE TABLE bpart AS
+SELECT s.osm, coalesce(l.pt, ST_PointOnSurface(s.g)) AS pt, round(s.area * 12392.0 * cos(radians(ST_Y(ST_Centroid(s.g)))), 2) AS km2
+FROM bsub s LEFT JOIN blabel l USING (osm)`);
+  await run(`
+CREATE OR REPLACE TABLE bsets AS
+SELECT osm, to_json(list({set: sset, kind: kind, count: n, coverage: coverage, ids: ids, parts: parts} ORDER BY sset))::VARCHAR AS sets
+FROM (
+  -- The parts' usual kind: the most common, the first by name if two are as common.
+  SELECT town AS osm, sset, first(kind ORDER BY kn DESC, kind) AS kind, count(*) AS n, least(1, round(sum(area) / any_value(tarea), 2)) AS coverage,
+    list(osm ORDER BY osm) AS ids,
+    list({id: osm, name: name, name_en: name_en, lon: round(ST_X(pt), 5), lat: round(ST_Y(pt), 5), km2: km2} ORDER BY osm) AS parts
+  FROM (
+    SELECT t.osm AS town, t.area AS tarea, s.*, count(*) OVER (PARTITION BY t.osm, s.sset, s.kind) AS kn
+    FROM bparents bp
+      JOIN (SELECT s.osm, s.sset, s.kind, s.area, s.name, s.name_en, p.pt, p.km2 FROM bsub s JOIN bpart p USING (osm)) s USING (osm),
+      unnest(cast(bp.parents AS VARCHAR[])) u(par)
+      JOIN bnd t ON t.osm = u.par
+    WHERE list_contains(${SET_TOWNS}, t.kind))
+  GROUP BY town, sset HAVING count(*) >= 2)
+GROUP BY osm`);
+  await run(`DROP TABLE bpart`);
 }
 
 /** Bytes of a page of the id index, at most (a line longer than that has one to itself). */
