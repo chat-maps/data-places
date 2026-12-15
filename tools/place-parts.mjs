@@ -32,7 +32,7 @@ ctx AS (
     first(o.region ORDER BY ${TOWN_ORDER}) FILTER (WHERE list_contains(${TOWNS}, o.kind)) AS town_region,
     first(o.region ORDER BY up.i) AS region,
     first(o.country ORDER BY up.i) AS country
-  FROM up JOIN out o ON o.osm = up.par GROUP BY 1)
+  FROM up JOIN out o ON o.osm = up.par AND NOT o.alias GROUP BY 1)
 SELECT s.osm, s.name, s.name_en, s.kind, coalesce(c.town_region, c.region), c.country, s.population, s.qrank,
   ST_XMin(s.g), ST_YMin(s.g), ST_XMax(s.g), ST_YMax(s.g), c.town, s.wikidata, false
 FROM bsub s LEFT JOIN ctx c USING (osm)

@@ -131,3 +131,22 @@ test("the boundary file has districts and neighbourhoods, with parents and neigh
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a set's kind is its parts' most common, the first by name when two are as common", async () => {
+  const { writeSets } = await import("../tools/boundaries.mjs");
+  const db = await (await DuckDBInstance.create(":memory:")).connect();
+  await db.run("LOAD spatial");
+  const run = (s) => db.run(s);
+  // Town with four level-10 parts: two suburbs and two districts (Vancouver's
+  // Chinatown and Granville Island, as a build may read them, in any order).
+  await run(`CREATE TABLE bnd AS SELECT 'r1' AS osm, 'city' AS kind, 16.0 AS area`);
+  await run(`CREATE TABLE bsub (osm VARCHAR, name VARCHAR, name_en VARCHAR, kind VARCHAR, sset VARCHAR, area DOUBLE, g GEOMETRY)`);
+  await run(`INSERT INTO bsub VALUES
+    ('r10', 'A', NULL, 'suburb', 'L10', 1, ${box(0, 0, 1, 1)}), ('r11', 'B', NULL, 'suburb', 'L10', 1, ${box(1, 0, 2, 1)}),
+    ('r12', 'C', NULL, 'district', 'L10', 1, ${box(2, 0, 3, 1)}), ('r13', 'D', NULL, 'district', 'L10', 1, ${box(3, 0, 4, 1)})`);
+  await run(`CREATE TABLE bparents AS SELECT osm, '["r1"]' AS parents FROM bsub`);
+  await run(`CREATE TABLE blabel (osm VARCHAR, pt GEOMETRY)`);
+  await writeSets(run);
+  const [row] = (await db.runAndReadAll(`SELECT sets FROM bsets WHERE osm = 'r1'`)).getRowObjectsJson();
+  assert.equal(JSON.parse(row.sets)[0].kind, "district");
+});

@@ -49,3 +49,22 @@ test("parts are places too, in their town's context; numbered units and parts na
   const [r10] = (await db.runAndReadAll(`SELECT wikidata, alias FROM out WHERE osm = 'r10'`)).getRowObjectsJson();
   assert.deepEqual(r10, { wikidata: "Q1088116", alias: false });
 });
+
+test("a part's town is its town's main name, not another of its names", async () => {
+  const db = await (await DuckDBInstance.create(":memory:")).connect();
+  await db.run("LOAD spatial");
+  const run = (s) => db.run(s);
+  await run(`CREATE TABLE out (osm VARCHAR, name VARCHAR, name_en VARCHAR, kind VARCHAR, region VARCHAR, country VARCHAR, population BIGINT, qrank BIGINT, w DOUBLE, s DOUBLE, e DOUBLE, n DOUBLE, town VARCHAR, wikidata VARCHAR, alias BOOLEAN)`);
+  // Langley's boundary is named for its municipality: the place under that
+  // name too (an alias row), first here, as a build's rows can be in any order.
+  await run(`INSERT INTO out VALUES
+    ('r1', 'Township of Langley', NULL, 'town', 'British Columbia', 'Canada', NULL, NULL, 0, 0, 4, 4, NULL, NULL, true),
+    ('r1', 'Langley Township', NULL, 'town', 'British Columbia', 'Canada', NULL, NULL, 0, 0, 4, 4, NULL, NULL, false)`);
+  await run(`CREATE TABLE bsub (osm VARCHAR, name VARCHAR, name_en VARCHAR, kind VARCHAR, admin_level INTEGER, wikidata VARCHAR, population BIGINT, qrank BIGINT, g GEOMETRY, area DOUBLE, sset VARCHAR)`);
+  await run(`INSERT INTO bsub VALUES ('r10', 'Murrayville', NULL, 'district', 10, NULL, NULL, NULL, ${box(1, 1, 2, 2)}, 1, 'L10')`);
+  await run(`CREATE TABLE bparents (osm VARCHAR, parents VARCHAR)`);
+  await run(`INSERT INTO bparents VALUES ('r10', '["r1"]')`);
+  await insertParts({ run });
+  const [row] = (await db.runAndReadAll(`SELECT town FROM out WHERE osm = 'r10'`)).getRowObjectsJson();
+  assert.equal(row.town, "Langley Township");
+});
