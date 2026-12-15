@@ -31,7 +31,8 @@
 // - Cities and towns that OSM maps only as a point, unless a place above
 //   stands for them.
 // - Destinations: ski areas, universities, parks and protected areas with a
-//   name, 20 ha or more or well known (ski areas whatever their size), each
+//   name, 20 ha or more or well known (ski areas whatever their size, and
+//   universities with a Wikidata item), each
 //   also under its alt_name, short_name and official_name. A ski area is
 //   landuse=winter_sports; else, where none is (issue chat-maps/website#211),
 //   a site=piste relation, outlined around its runs and lifts, or a
@@ -53,6 +54,7 @@ import { chmodSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync }
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { closeGaps, readRelations, readSkiSites } from "./osm-relations.mjs";
+import { chooseDestinations } from "./destinations.mjs";
 import { indexLines, buildIndex, writeIndex, exportPlaces, onePerItem } from "./place-index.mjs";
 import { writeBoundaries } from "./boundaries.mjs";
 import { insertParts } from "./place-parts.mjs";
@@ -470,25 +472,11 @@ WHERE 'Q' || id IN (SELECT wikidata FROM b UNION SELECT node_wikidata FROM b UNI
 
 // Which destinations: named, and 20 ha or more or well known (QRank 10,000 and
 // up keeps Russell Square; a Wikidata item alone doesn't: dozens of tiny
-// "Central Park"s have one). Ski areas whatever their size. Not ones that are
-// an admin place too.
+// "Central Park"s have one). Ski areas whatever their size, and universities
+// with a Wikidata item. Not ones that are an admin place too.
+// (tools/destinations.mjs)
 step("choosing destinations…");
-await run(`
-CREATE OR REPLACE TABLE dk AS
-SELECT d.*, q.qrank FROM d LEFT JOIN q USING (wikidata)
-WHERE (d.kind = 'ski_area' OR d.ha >= 20 OR q.qrank >= 10000)
-  AND (d.wikidata IS NULL OR d.wikidata NOT IN (SELECT wikidata FROM b WHERE wikidata IS NOT NULL))`);
-// One place mapped twice (a national park as both boundary=national_park and
-// boundary=protected_area, or a park's way inside its protected area): keep
-// the biggest, per Wikidata item and per name where their boxes overlap.
-await run(`
-DELETE FROM dk WHERE osm IN (
-  SELECT osm FROM (SELECT osm, row_number() OVER (PARTITION BY wikidata ORDER BY ha DESC, osm) AS rk FROM dk WHERE wikidata IS NOT NULL)
-  WHERE rk > 1)`);
-await run(`
-DELETE FROM dk WHERE osm IN (
-  SELECT y.osm FROM dk x JOIN dk y ON lower(x.name) = lower(y.name) AND x.osm <> y.osm
-    AND ST_Intersects(ST_Envelope(x.g), ST_Envelope(y.g)) AND (x.ha > y.ha OR (x.ha = y.ha AND x.osm < y.osm)))`);
+await chooseDestinations(run);
 // A destination's context starts with the town it's in: the smallest
 // settlement or municipality around a point inside it.
 await run(`
