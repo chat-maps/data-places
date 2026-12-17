@@ -72,8 +72,8 @@ $("q").addEventListener("input", () => {
   clearTimeout(timer);
   timer = setTimeout(search, 120);
 });
-// Up and down move through the results (showing each one's box); Enter
-// goes to the one chosen, or the first.
+// The first result is chosen as they come; up and down move from it
+// (showing each one's box), and Enter goes to the one chosen.
 $("q").addEventListener("keydown", (e) => {
   const rows = [...$("results").querySelectorAll("li[data-osm]")];
   const at = rows.findIndex((li) => li.classList.contains("active"));
@@ -98,6 +98,7 @@ async function search() {
     const li = el("li", { textContent: `Look up ${query} ↵` });
     li.dataset.osm = query;
     li.onclick = () => go(query);
+    li.classList.add("active");
     $("results").replaceChildren(li);
     return;
   }
@@ -118,6 +119,7 @@ async function search() {
       li.onmouseleave = () => hover.clear();
       return li;
     }));
+    $("results").querySelector("li[data-osm]")?.classList.add("active");
   } catch (err) {
     $("results").replaceChildren(el("li", { className: "error", textContent: err.message }));
   }
