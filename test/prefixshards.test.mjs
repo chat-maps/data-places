@@ -49,6 +49,16 @@ test("normalize", () => {
   assert.equal(normalize("東京都"), "東京都");
 });
 
+test("normalize keeps marks that are a letter's own: not accents, in other scripts", () => {
+  assert.notEqual(normalize("ぶどう"), normalize("ふとう"));
+  assert.notEqual(normalize("バス"), normalize("ハス"));
+  assert.equal(normalize("दिल्ली"), "दिल्ली".normalize("NFKD"));
+  assert.equal(normalize("กรุงเทพ"), "กรุงเทพ".normalize("NFKD"));
+  assert.equal(normalize("Ελλάδα"), "ελλαδα");
+  // (Korean typed partway is the start of the whole name.)
+  assert.ok(normalize("서울").startsWith(normalize("서우")));
+});
+
 test("finds rows by a prefix of their key, best first", async () => {
   const file = build(rows([["Waterloo", 50], ["Waterloo", 20, "Waterloo, Iowa"], ["Waterford", 30], ["Kitchener", 40]]));
   const index = await open("x", server(file));

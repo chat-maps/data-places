@@ -40,7 +40,7 @@ export const KINDS = ["", "country", "dependency", "region", "county", "localadm
 /** Lowercase, strip accents, and reduce to space-separated words (any script). */
 export function normalize(s) {
   return fold(s)
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
 }
 
