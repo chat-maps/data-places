@@ -7,12 +7,18 @@
 // lives in the chat-maps R2 bucket at site/places/places-<hash>.bin (the hash
 // is of its bytes, so each build gets its own address), and the pointer
 // site/places/latest.json (PLACES in src/places.js) points the site at
-// the current one. writeIndex uploads them through tools/upload.mjs.
+// the current one. Beside it, cells-<hash>.bin holds the same lines sorted by
+// where they are (src/cells.js), for a region's own index (src/region.js);
+// the pointer's cells names it. writeIndex uploads them through
+// tools/upload.mjs.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { deflateRawSync } from "node:zlib";
 import { join } from "node:path";
 import { build } from "../src/prefixshards/build.js";
+import { Writer, compare, toColumns } from "../src/prefixshards/format.js";
+import { CELL_FORMAT, CELL_HEADER_BYTES, CELL_MAGIC, CELL_VERSION, cellOf } from "../src/cells.js";
 import { normalize as keyForm } from "../src/prefixshards/normalize.js";
 import { KINDS, PLACE_FORMAT, normalize, placeKey, placeScore } from "../src/places.js";
 import { shortNameLines } from "./place-names.mjs";
@@ -140,18 +146,61 @@ export function indexMeta({ source, timestamp }, { lines, places }) {
   return { format: PLACE_FORMAT, source, timestamp, lines, places, built: new Date().toISOString(), commit: process.env.GITHUB_SHA || null };
 }
 
+const named = (prefix, bytes) => `${prefix}-${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}.bin`;
+
 /**
- * The index file for these place lines and short-name lines.
+ * The index file for these place lines and short-name lines, and the cell
+ * file of the same lines (cellFile).
  * @param {string[]} all
  * @param {object} meta  stored in the file (indexMeta)
- * @returns {{bytes: Uint8Array, name: string}}  name: places-<hash>.bin
+ * @returns {{bytes: Uint8Array, name: string, cells: {bytes: Uint8Array, name: string}}}
+ *   name: places-<hash>.bin
  */
 export function indexFile(all, meta) {
   // Ranked by placeScore, which the summaries keep the best of, for short
   // queries; neither key nor score is stored, as both come from the line.
   const bytes = build(all, { meta, keyOf: placeKey, scoreOf: placeScore });
-  const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
-  return { bytes, name: `places-${hash}.bin` };
+  return { bytes, name: named("places", bytes), cells: cellFile(all, meta) };
+}
+
+/**
+ * The cell file of these lines: the same lines as the index, sorted by
+ * where they are (src/cells.js), so a region's can be read on their own.
+ * At zoom 8 (cells 1.4 degrees across), the planet's is about 28 MB, and
+ * a city's cells about 100 kB.
+ * @param {string[]} all
+ * @param {object} meta  the index's meta (indexMeta)
+ * @returns {{bytes: Uint8Array, name: string}}  name: cells-<hash>.bin
+ */
+export function cellFile(all, meta, { maxZoom = 8 } = {}) {
+  const cells = Array.from({ length: maxZoom + 1 }, () => new Map());
+  for (const line of all) {
+    const { zoom, number } = cellOf(line, maxZoom);
+    if (!cells[zoom].has(number)) cells[zoom].set(number, []);
+    cells[zoom].get(number).push(line);
+  }
+  const dir = new Writer();
+  const blobs = [];
+  for (const zoom of cells) {
+    const numbers = [...zoom.keys()].sort((a, b) => a - b);
+    dir.uint(numbers.length);
+    numbers.forEach((n, i) => dir.uint(n - (i ? numbers[i - 1] : 0)));
+    for (const n of numbers) {
+      const blob = deflateRawSync(toColumns(zoom.get(n).sort(compare)), { level: 9 });
+      dir.uint(blob.length);
+      blobs.push(blob);
+    }
+  }
+  const metaBytes = new TextEncoder().encode(JSON.stringify({ format: CELL_FORMAT, maxZoom, index: meta }));
+  const contents = deflateRawSync(dir.done(), { level: 9 });
+  const head = new Uint8Array(CELL_HEADER_BYTES);
+  head.set(CELL_MAGIC);
+  const view = new DataView(head.buffer);
+  view.setUint32(4, CELL_VERSION, true);
+  view.setUint32(8, metaBytes.length, true);
+  view.setUint32(12, contents.length, true);
+  const bytes = Buffer.concat([head, metaBytes, contents, ...blobs]);
+  return { bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length), name: named("cells", bytes) };
 }
 
 /**
@@ -167,22 +216,28 @@ export function buildIndex(lines, info) {
 }
 
 /**
- * Write the index file into outDir, with places.json beside it (the pointer
- * to it once published); with upload, also put it in the bucket, then the
- * pointer (site/places/latest.json), which switches the site to it.
+ * Write the index file and its cell file into outDir, with places.json
+ * beside them (the pointer to them once published: url, the index, and
+ * cells); with upload, also put them in the bucket, then the pointer
+ * (site/places/latest.json), which switches the site to them.
  */
-export function writeIndex({ bytes, name }, outDir, info, { upload: send = true } = {}) {
+export function writeIndex({ bytes, name, cells }, outDir, info, { upload: send = true } = {}) {
   mkdirSync(outDir, { recursive: true });
   const file = join(outDir, name);
   writeFileSync(file, bytes);
   console.log(`${file}: ${(bytes.length / 1e6).toFixed(1)} MB`);
-  // The pointer to it once published, also beside it, for publishing it
-  // another way (the Place index workflow uploads with the bucket's keys).
+  const cellsFile = join(outDir, cells.name);
+  writeFileSync(cellsFile, cells.bytes);
+  console.log(`${cellsFile}: ${(cells.bytes.length / 1e6).toFixed(1)} MB`);
+  // The pointer to them once published, also beside them, for publishing
+  // them another way (the Place index workflow uploads with the bucket's keys).
   const key = `site/places/${name}`;
-  const json = JSON.stringify({ url: `${PUBLIC}/${key}`, ...info }, null, 2) + "\n";
+  const cellsKey = `site/places/${cells.name}`;
+  const json = JSON.stringify({ url: `${PUBLIC}/${key}`, cells: `${PUBLIC}/${cellsKey}`, ...info }, null, 2) + "\n";
   writeFileSync(join(outDir, "places.json"), json);
   if (!send) return file;
   upload(file, key, "application/octet-stream");
+  upload(cellsFile, cellsKey, "application/octet-stream");
   upload(join(outDir, "places.json"), "site/places/latest.json", "application/json");
   console.log(`uploaded ${PUBLIC}/${key}; site/places/latest.json points at it`);
   return file;
