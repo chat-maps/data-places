@@ -28,7 +28,7 @@ import { fold } from "./prefixshards/normalize.js";
  */
 export const PLACE_FORMAT = "places-1";
 
-/** The pointer to the current place index ({ url, source, timestamp }), which the Place index workflow writes. */
+/** The pointer to the current place index ({ url, cells, source, timestamp }; cells: its cell file, src/cells.js), which the Place index workflow writes. */
 export const PLACES = "https://files.furfle.com/site/places/latest.json";
 
 // Index into this list is the "kind" column.

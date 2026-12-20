@@ -7,8 +7,9 @@
 //
 //   node tools/relayout-place-index.mjs [--no-upload]
 //
-// Writes out/places/places-<hash>.bin; with upload, puts it in the bucket and
-// points site/places/latest.json at it (tools/place-index.mjs writeIndex).
+// Writes out/places/places-<hash>.bin and its cell file, cells-<hash>.bin;
+// with upload, puts them in the bucket and points site/places/latest.json at
+// them (tools/place-index.mjs writeIndex).
 
 import { execFileSync } from "node:child_process";
 import { open } from "../src/prefixshards/index.js";

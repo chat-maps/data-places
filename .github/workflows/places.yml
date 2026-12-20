@@ -81,6 +81,7 @@ jobs:
           name: places
           path: |
             ${{ env.WORK }}/places/places-*.bin
+            ${{ env.WORK }}/places/cells-*.bin
             ${{ env.WORK }}/places/places.tsv.gz
             ${{ env.WORK }}/places/places.json
             ${{ env.WORK }}/boundaries/boundaries.json
@@ -94,6 +95,9 @@ jobs:
           site="s3://$BUCKET/site/places"
           # Named by its hash, so never changes: browsers and Cloudflare may keep it for good.
           aws s3 cp "$file" "$site/$(basename "$file")" --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable" --endpoint-url "$R2_ENDPOINT" --only-show-errors
+          # Its lines sorted by where they are, for a region's own index (src/cells.js); named by its hash too.
+          cells=$(ls "$WORK"/places/cells-*.bin)
+          aws s3 cp "$cells" "$site/$(basename "$cells")" --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable" --endpoint-url "$R2_ENDPOINT" --only-show-errors
           # Every place as a table, under one name build after build: it's read whole, so needs no pointer.
           aws s3 cp "$WORK/places/places.tsv.gz" "$site/places.tsv.gz" --content-type application/gzip --endpoint-url "$R2_ENDPOINT" --only-show-errors
           # The pointer last: a reader never sees it name a file not yet there.

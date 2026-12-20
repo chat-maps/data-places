@@ -23,6 +23,10 @@
     ".": {
       "types": "./types/index.d.ts",
       "default": "./src/index.js"
+    },
+    "./region": {
+      "types": "./types/region.d.ts",
+      "default": "./src/region.js"
     }
   },
   "types": "types/index.d.ts",
