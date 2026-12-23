@@ -14,7 +14,7 @@
 // - A world region (GROUPS) is the countries Wikidata says it has, whole (the Middle East
 //   has all of Egypt), but for CLIP's: Turkey is in the Balkans only by its part in Europe.
 //
-// Outlines simplified to about 1 km (SIMPLIFY): a continent at the boundary file's 10 m
+// Outlines simplified to about 5 km (SIMPLIFY): a continent at the boundary file's 10 m
 // would be tens of megabytes. (A country's outline takes in its territorial sea, 22 km
 // out, so the coast is still inside.) Each is named and placed by OSM's object with its
 // Wikidata item (a place=continent node, Scandinavia's place=region), else by the item
@@ -44,8 +44,9 @@ const REGION = { Q5096: ["Q55643"], Q12486766: ["Q55643"], Q61439296: ["Q55643"]
 //   East Thrace.
 const CLIP = { Q23522: { Q43: "Q46" } };
 
-/** About 1 km, in degrees. */
-export const SIMPLIFY = 0.01;
+/** About 5 km, in degrees: coarse and small (Asia 46 kB of GeoJSON gzipped; at 1 km, 125 kB,
+ * and of half a million towns and villages, 190 in no continent, not 188). */
+export const SIMPLIFY = 0.05;
 /** A country's piece smaller than this, in square degrees (about 1 km²), is a sliver between its regions' outlines and its own. */
 const SLIVER = 0.0001;
 
