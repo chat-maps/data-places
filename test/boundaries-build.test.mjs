@@ -41,7 +41,8 @@ test("the boundary file has districts and neighbourhoods, with parents and neigh
   await run(`ALTER TABLE rels ADD COLUMN centre BIGINT`);
   await run(`UPDATE rels SET label = 900 WHERE oid = 1`);
   await run(`UPDATE rels SET centre = 901 WHERE oid = 11`);
-  await run(`CREATE TABLE pts AS SELECT * FROM (VALUES (900, 'Town', ST_Point(1, 3)), (901, 'East', ST_Point(3, 1))) t(oid, name, g)`);
+  // (With the build's other columns, which tools/continents.mjs reads.)
+  await run(`CREATE TABLE pts AS SELECT *, NULL::VARCHAR AS name_en, NULL::VARCHAR AS place, NULL::VARCHAR AS wikidata FROM (VALUES (900, 'Town', ST_Point(1, 3)), (901, 'East', ST_Point(3, 1))) t(oid, name, g)`);
   await run(`CREATE TABLE shape AS SELECT * FROM (VALUES
     (1, ${box(0, 0, 4, 4)}), (2, ${box(4, 0, 8, 4)}),
     (10, ${box(0, 0, 2, 4)}), (11, ${box(2, 0, 4, 4)}), (12, ${box(0.5, 0.5, 1.5, 1.5)}),
@@ -65,7 +66,8 @@ test("the boundary file has districts and neighbourhoods, with parents and neigh
 
     // Parts: admin levels below the places, and places drawn as areas; not
     // a settlement's boundary=place, nor one without a name.
-    assert.deepEqual(Object.keys(f).sort(), ["r1", "r10", "r11", "r12", "r13", "r16", "r2", "r30", "w20"]);
+    // (Antarctica, all south of 60°S, whatever the countries: tools/continents.mjs.)
+    assert.deepEqual(Object.keys(f).sort(), ["Q51", "r1", "r10", "r11", "r12", "r13", "r16", "r2", "r30", "w20"]);
     assert.equal(f.r10.kind, "district");
     assert.equal(f.r12.kind, "quarter");
     assert.equal(f.r13.kind, "suburb");
@@ -113,7 +115,7 @@ test("the boundary file has districts and neighbourhoods, with parents and neigh
     // The id index: each feature by osm id, and by its Wikidata item too:
     // Town and the park with its item, the town first.
     const idx = readFileSync(join(dir, "boundaries.idx"), "utf8").split("\n").filter(Boolean).map((l) => l.split("\t"));
-    assert.deepEqual(idx.filter((l) => l[0].startsWith("Q")).map((l) => [l[0], ...l.slice(3)]), [["Q1", "r1", "city", "8"], ["Q1", "w20", "park", ""]]);
+    assert.deepEqual(idx.filter((l) => l[0].startsWith("Q")).map((l) => [l[0], ...l.slice(3)]), [["Q1", "r1", "city", "8"], ["Q1", "w20", "park", ""], ["Q51"]]);
     assert.equal(idx.find((l) => l[0] === "Q1")[1], idx.find((l) => l[0] === "r1")[1], "at Town's feature");
 
     // A list's places are summaries: name, kind, box and centre (the point

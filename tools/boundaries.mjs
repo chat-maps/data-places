@@ -45,6 +45,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { featureOffsets, readHeader } from "../src/fgb.js";
 import { KIND_ORDER } from "./place-index.mjs";
+import { writeContinents } from "./continents.mjs";
 
 /** About 10 m, in degrees. */
 export const TOLERANCE = 0.0001;
@@ -70,6 +71,8 @@ FROM rels r JOIN shape s USING (oid)
 WHERE r.boundary = 'administrative' AND r.name IS NOT NULL AND r.oid NOT IN (SELECT oid FROM b)
   AND (r.tags->>'ISO3166-1' IS NOT NULL OR r.tags->>'ISO3166-1:alpha2' IS NOT NULL)
   AND ST_GeometryType(s.g) IN ('POLYGON', 'MULTIPOLYGON') AND NOT ST_IsEmpty(s.g)`);
+  // Continents and world regions (tools/continents.mjs): table cont, a feature each too.
+  await writeContinents({ run, all, step });
   await run(`
 CREATE OR REPLACE TABLE bnd AS
 SELECT 'r' || b.oid AS osm, b.name, b.name_en, b.kind, CASE WHEN b.boundary = 'administrative' THEN b.lvl END AS admin_level, b.wikidata,
@@ -79,7 +82,9 @@ UNION ALL
 SELECT 'r' || i.oid, i.name, i.name_en, 'country', i.lvl, i.wikidata, i.population, q.qrank, i.tags, i.g, ST_Area(i.g)
 FROM biso i LEFT JOIN q USING (wikidata)
 UNION ALL
-SELECT osm, name, name_en, kind, NULL, wikidata, NULL, qrank, tags, g, ST_Area(g) FROM dk`);
+SELECT osm, name, name_en, kind, NULL, wikidata, NULL, qrank, tags, g, ST_Area(g) FROM dk
+UNION ALL
+SELECT c.osm, c.name, c.name_en, c.kind, NULL, c.wikidata, NULL, q.qrank, NULL, c.g, ST_Area(c.g) FROM cont c LEFT JOIN q USING (wikidata)`);
 
   // Parts of places: admin boundaries below the place index's (levels 9 and
   // up, and level 7-8 neighbourhoods it leaves out), and neighbourhoods,
@@ -232,7 +237,8 @@ COPY (
   // then a relation over a way, then the biggest.
   const items = await all(`
 SELECT wikidata, osm, kind, admin_level FROM (SELECT wikidata, osm, kind, admin_level, area FROM bnd UNION ALL SELECT wikidata, osm, kind, admin_level, area FROM bsub)
-WHERE regexp_matches(wikidata, '^Q[0-9]+$')
+-- (Not a feature whose id is its item, a world region OSM has no object for: found as itself.)
+WHERE regexp_matches(wikidata, '^Q[0-9]+$') AND osm <> wikidata
 ORDER BY wikidata, ${KIND_ORDER}, CASE substr(osm, 1, 1) WHEN 'r' THEN 0 WHEN 'w' THEN 1 ELSE 2 END, area DESC, osm`);
   const { pointer, idx } = boundaryIndex(fgb, { items });
   writeFileSync(join(outDir, "boundaries.idx"), idx);

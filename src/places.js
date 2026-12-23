@@ -35,7 +35,9 @@ export const PLACES = "https://files.furfle.com/site/places/latest.json";
 export const KINDS = ["", "country", "dependency", "region", "county", "localadmin", "locality", "megacity", "city", "town", "village", "hamlet",
   "ski_area", "university", "park", "protected_area",
   // Parts of places (tools/place-parts.mjs).
-  "district", "neighbourhood", "suburb", "quarter", "borough", "ward"];
+  "district", "neighbourhood", "suburb", "quarter", "borough", "ward",
+  // Continents and world regions (Scandinavia, the Balkans: tools/continents.mjs).
+  "continent", "world_region"];
 
 /** Lowercase, strip accents, and reduce to space-separated words (any script). */
 export function normalize(s) {
