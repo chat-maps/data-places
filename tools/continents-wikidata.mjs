@@ -1,4 +1,4 @@
-// The Wikidata facts the continents and world regions are built from (tools/continents.mjs),
+// The Wikidata facts the continents are built from (tools/continents.mjs),
 // as tools/continents.json: run by hand, its output committed, so a build doesn't depend on
 // Wikidata's query service, and a change to the facts shows in a diff.
 //
@@ -6,12 +6,11 @@
 //
 // The countries and regions asked about are the place index's (every place as a table,
 // site/places/places.tsv.gz, or a local copy): their Wikidata items. For each, its
-// continents (P30). For each world region (GROUPS), the countries it has: "part of" (P361)
-// or "located in" (P706) it, or it "has part" (P527) or is in the "country" (P17).
+// continents (P30).
 // Wikidata's own words, uncorrected: the corrections are tools/continents.mjs's.
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { CONTINENTS, GROUPS } from "./continents.mjs";
+import { CONTINENTS } from "./continents.mjs";
 
 const SPARQL = "https://query.wikidata.org/sparql";
 const source = process.argv[2] || "https://files.furfle.com/site/places/places.tsv.gz";
@@ -54,19 +53,11 @@ async function continentsOf(list) {
   return Object.fromEntries(Object.entries(got).sort(([a], [b]) => a.localeCompare(b)));
 }
 
-const values = countries.map((q) => `wd:${q}`).join(" ");
-const groups = {};
-for (const g of Object.keys(GROUPS)) {
-  const bound = await ask(`SELECT DISTINCT ?c WHERE { VALUES ?c { ${values} }
-    { ?c wdt:P361 wd:${g} } UNION { ?c wdt:P706 wd:${g} } UNION { wd:${g} wdt:P527 ?c } UNION { wd:${g} wdt:P17 ?c } }`);
-  groups[g] = bound.map((b) => id(b.c)).sort();
-  await pause();
-}
-// The English names of the continents and groups, for a build that finds no OSM name.
-const named = [...Object.keys(CONTINENTS), ...Object.keys(GROUPS)];
+// The continents' English names, for a build that finds no OSM name.
+const named = Object.keys(CONTINENTS);
 const names = Object.fromEntries((await ask(`SELECT ?i ?l WHERE { VALUES ?i { ${named.map((q) => `wd:${q}`).join(" ")} } ?i rdfs:label ?l FILTER(lang(?l) = 'en') }`))
   .map((b) => [id(b.i), b.l.value]).sort(([a], [b]) => a.localeCompare(b)));
 
-const facts = { source: "Wikidata, CC0", countries: await continentsOf(countries), regions: await continentsOf(regions), groups, names };
+const facts = { source: "Wikidata, CC0", countries: await continentsOf(countries), regions: await continentsOf(regions), names };
 writeFileSync(out, JSON.stringify(facts, null, 1) + "\n");
-console.log(`${countries.length} countries (${Object.keys(facts.countries).length} with a continent), ${regions.length} regions (${Object.keys(facts.regions).length}), ${Object.keys(groups).length} groups`);
+console.log(`${countries.length} countries (${Object.keys(facts.countries).length} with a continent), ${regions.length} regions (${Object.keys(facts.regions).length})`);

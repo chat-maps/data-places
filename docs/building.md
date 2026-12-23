@@ -8,7 +8,7 @@ The package exports `searchPlaces`, `boundaryOf`, `parentsOf`, `neighboursOf`, `
 ## What's here
 
 - **`tools/build-places-osm.mjs`:** the build. It reads the filtered planet extract, writes the place index (`tools/place-index.mjs`, `tools/place-names.mjs`) and the boundary file (`tools/boundaries.mjs`, `tools/place-parts.mjs`, `tools/osm-relations.mjs`), and uses DuckDB as its working database. Its header says what counts as a place.
-- **`tools/continents.mjs`:** continents and world regions (Scandinavia, the Balkans, the Nordic countries, the Middle East), as places with outlines. They're unions of OSM's countries and regions, assigned by Wikidata's facts, with a short list of corrections at the top of the file.
+- **`tools/continents.mjs`:** continents, as places with outlines. They're unions of OSM's countries and regions, assigned by Wikidata's facts, with a short list of corrections at the top of the file.
 - **`tools/continents-wikidata.mjs`:** fetches those Wikidata facts into `tools/continents.json`, which is committed. Run it by hand, before a build, when the facts may have changed: `node tools/continents-wikidata.mjs`. It asks about the countries and regions in the published places table.
 - **`tools/osm-filters.mjs`:** the tags the build's two passes over the extract keep, and the extract's own filter, which is both together.
 - **`tools/make-extract.sh`:** makes the extract from a planet file.

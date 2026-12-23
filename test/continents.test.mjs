@@ -1,5 +1,5 @@
-// tools/continents.mjs on a tiny place build: continents and world regions from
-// countries, their regions, and Wikidata's facts about them.
+// tools/continents.mjs on a tiny place build: continents from countries, their
+// regions, and Wikidata's facts about them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DuckDBInstance } from "@duckdb/node-api";
@@ -14,17 +14,17 @@ test("Wikidata's other continent items are ours, or nothing", () => {
 });
 
 test("a country in two continents: the rest of it in REST's, not both", () => {
-  const { rest } = factRows({ countries: { Q43: ["Q46", "Q48"], Q1: ["Q46"] }, regions: {}, groups: {} });
+  const { rest } = factRows({ countries: { Q43: ["Q46", "Q48"], Q1: ["Q46"] }, regions: {} });
   assert.deepEqual(rest.filter(([q]) => q === "Q1" || q === "Q43").sort(), [["Q1", "Q46"], ["Q43", "Q48"]]);
 });
 
-test("continents from countries cut by their regions; world regions from countries, Turkey clipped", async () => {
+test("continents from countries cut by their regions", async () => {
   const db = await (await DuckDBInstance.create(":memory:")).connect();
   await db.run("LOAD spatial");
   const run = (s) => db.run(s), all = async (s) => (await db.runAndReadAll(s)).getRowObjectsJson();
   // Country F (Europe): a mainland, with region M, and an overseas region I (North America),
   // an island whose territorial sea (F's, not I's) is a ring round it. Country T (Turkey's
-  // item: Europe and Asia) by its regions E and A. Country G (Europe), in the Balkans.
+  // item: Europe and Asia) by its regions E and A. Country G (Europe).
   await run(`CREATE TABLE b (oid BIGINT, wikidata VARCHAR, boundary VARCHAR, lvl INTEGER, kind VARCHAR, g GEOMETRY)`);
   await run(`INSERT INTO b VALUES
     (1, 'QF', 'administrative', 2, 'country', ST_Union(${box(0, 40, 10, 50)}, ${box(-60, 10, -58, 12)})),
@@ -41,7 +41,6 @@ test("continents from countries cut by their regions; world regions from countri
   const facts = {
     countries: { QF: ["Q46"], Q43: ["Q46", "Q48"], QG: ["Q46"] },
     regions: { QI: ["Q49"], QE: ["Q46"], QA: ["Q48"] },
-    groups: { Q23522: ["Q43", "QG"], Q21195: ["QF"] },
     names: {},
   };
   const made = await writeContinents({ run, all, step: () => {}, facts });
@@ -50,12 +49,9 @@ test("continents from countries cut by their regions; world regions from countri
   assert.deepEqual(await Promise.all([[5, 45], [22, 38], [15, 43], [-59, 11], [-59.8, 11]].map(([x, y]) => at("Europe", x, y))), [true, true, true, false, false]);
   // North America: the island and its sea. Asia: Turkey's A.
   assert.deepEqual(await Promise.all([at("North America", -59, 11), at("North America", -59.8, 11), at("Asia", 30, 35), at("Asia", 22, 38)]), [true, true, true, false]);
-  // The Balkans: G and Turkey's part in Europe only; in Europe.
-  assert.deepEqual(await Promise.all([at("Balkans", 15, 43), at("Balkans", 22, 38), at("Balkans", 30, 35)]), [true, true, false]);
+  // Named and placed by OSM's node; one with none, by its item.
   const byName = Object.fromEntries(made.map((c) => [c.name, c]));
-  assert.equal(byName.Balkans.context, "Europe");
-  // Named and placed by OSM's node; a world region with no OSM object, by its item.
   assert.equal(byName.Europe.osm, "n5");
-  assert.equal(byName.Scandinavia.osm, "Q21195");
-  assert.deepEqual(made.map((c) => c.name).sort(), ["Antarctica", "Asia", "Balkans", "Europe", "North America", "Scandinavia"]);
+  assert.equal(byName.Asia.osm, "Q48");
+  assert.deepEqual(made.map((c) => c.name).sort(), ["Antarctica", "Asia", "Europe", "North America"]);
 });

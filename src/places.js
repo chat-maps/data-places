@@ -36,8 +36,8 @@ export const KINDS = ["", "country", "dependency", "region", "county", "localadm
   "ski_area", "university", "park", "protected_area",
   // Parts of places (tools/place-parts.mjs).
   "district", "neighbourhood", "suburb", "quarter", "borough", "ward",
-  // Continents and world regions (Scandinavia, the Balkans: tools/continents.mjs).
-  "continent", "world_region"];
+  // Continents (tools/continents.mjs).
+  "continent"];
 
 /** Lowercase, strip accents, and reduce to space-separated words (any script). */
 export function normalize(s) {

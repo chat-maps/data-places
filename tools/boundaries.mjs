@@ -71,7 +71,7 @@ FROM rels r JOIN shape s USING (oid)
 WHERE r.boundary = 'administrative' AND r.name IS NOT NULL AND r.oid NOT IN (SELECT oid FROM b)
   AND (r.tags->>'ISO3166-1' IS NOT NULL OR r.tags->>'ISO3166-1:alpha2' IS NOT NULL)
   AND ST_GeometryType(s.g) IN ('POLYGON', 'MULTIPOLYGON') AND NOT ST_IsEmpty(s.g)`);
-  // Continents and world regions (tools/continents.mjs): table cont, a feature each too.
+  // Continents (tools/continents.mjs): table cont, a feature each too.
   await writeContinents({ run, all, step });
   await run(`
 CREATE OR REPLACE TABLE bnd AS
@@ -237,7 +237,7 @@ COPY (
   // then a relation over a way, then the biggest.
   const items = await all(`
 SELECT wikidata, osm, kind, admin_level FROM (SELECT wikidata, osm, kind, admin_level, area FROM bnd UNION ALL SELECT wikidata, osm, kind, admin_level, area FROM bsub)
--- (Not a feature whose id is its item, a world region OSM has no object for: found as itself.)
+-- (Not a feature whose id is its item, a continent OSM has no node for: found as itself.)
 WHERE regexp_matches(wikidata, '^Q[0-9]+$') AND osm <> wikidata
 ORDER BY wikidata, ${KIND_ORDER}, CASE substr(osm, 1, 1) WHEN 'r' THEN 0 WHEN 'w' THEN 1 ELSE 2 END, area DESC, osm`);
   const { pointer, idx } = boundaryIndex(fgb, { items });
