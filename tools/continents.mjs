@@ -46,6 +46,8 @@ export const ANY = { Q25396: ["Q49"], Q25528: ["Q49"], Q26180: ["Q49"], Q190571:
 /** About 5 km, in degrees: coarse and small (Asia 46 kB of GeoJSON gzipped; at 1 km, 125 kB,
  * and of half a million towns and villages, 190 in no continent, not 188). */
 export const SIMPLIFY = 0.05;
+// (A country's sea, 22 km out, in degrees, and some: for ANY's places.)
+const SEA = 0.25;
 /** A country's piece smaller than this, in square degrees (about 1 km²), is a sliver between its regions' outlines and its own. */
 const SLIVER = 0.0001;
 
@@ -119,16 +121,22 @@ FROM cregion r JOIN ccountry c ON c.oid = r.country
 WHERE (SELECT count(*) FROM cf_country k WHERE k.wikidata = c.wikidata) > 1
    OR EXISTS (SELECT 1 FROM cf_region f WHERE f.wikidata = r.wikidata
               AND NOT EXISTS (SELECT 1 FROM cf_country k WHERE k.wikidata = c.wikidata AND k.cont = f.cont))`);
-  // (A region of ANY's taken out of a region cut out around it: the Scattered Islands
-  // are not with the rest of the French Southern and Antarctic Lands.)
+  // A place of ANY's with the sea round it (its country's, 22 km out: Saba's boundary is its
+  // island, the Netherlands' its waters too), taken out of a region cut out around it (the
+  // Netherlands', the French Southern and Antarctic Lands').
+  const any = Object.keys(ANY).map((q) => `'${q}'`).join(", ");
   await run(`
 CREATE OR REPLACE TABLE coff AS
-SELECT o.oid, o.wikidata, CASE WHEN n.g IS NULL THEN o.g ELSE ST_Difference(o.g, n.g) END AS g, o.country
-FROM coff0 o LEFT JOIN (
-  SELECT o.oid, ST_Union_Agg(i.g) AS g FROM coff0 o JOIN coff0 i
-    ON i.country = o.country AND i.oid <> o.oid AND i.wikidata IN (${Object.keys(ANY).map((q) => `'${q}'`).join(", ")})
-    AND o.wikidata NOT IN (${Object.keys(ANY).map((q) => `'${q}'`).join(", ")}) AND ST_Contains(o.g, ST_PointOnSurface(i.g))
-  GROUP BY o.oid) n USING (oid);
+WITH grown AS (
+  SELECT o.oid, ST_MakeValid(ST_Intersection(ST_Buffer(o.g, ${SEA}), c.g)) AS g
+  FROM coff0 o JOIN ccountry c ON c.wikidata = o.country WHERE o.wikidata IN (${any})),
+inside AS (
+  SELECT o.oid, ST_Union_Agg(n.g) AS g FROM coff0 o JOIN coff0 i ON i.country = o.country AND i.oid <> o.oid
+    JOIN grown n ON n.oid = i.oid
+  WHERE o.wikidata NOT IN (${any}) AND ST_Intersects(o.g, n.g)
+  GROUP BY o.oid)
+SELECT o.oid, o.wikidata, CASE WHEN n.g IS NOT NULL THEN n.g WHEN i.g IS NOT NULL THEN ST_Difference(o.g, i.g) ELSE o.g END AS g, o.country
+FROM coff0 o LEFT JOIN grown n USING (oid) LEFT JOIN inside i USING (oid);
 DROP TABLE coff0`);
   // A country's pieces, each in its continents: the regions cut out, and the rest (its
   // polygons, but slivers along the regions' edges). A polygon of the rest in none of the

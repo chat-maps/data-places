@@ -60,12 +60,15 @@ test("places of any level in a continent of their own (ANY): out of their countr
   const db = await (await DuckDBInstance.create(":memory:")).connect();
   await db.run("LOAD spatial");
   const run = (s) => db.run(s), all = async (s) => (await db.runAndReadAll(s)).getRowObjectsJson();
-  // Country N (Europe): a province, and Bonaire, a municipality (level 8), far off. Country X
+  // Country N (Europe): a province, and Bonaire, a municipality (level 8), far off; and its
+  // part L (Europe), which has Saba's sea: Saba's boundary is its island. Country X
   // (Europe): the French Southern and Antarctic Lands (two continents, REGION's: Antarctica),
   // with the Scattered Islands (Africa) inside it.
   await run(`CREATE TABLE b (oid BIGINT, wikidata VARCHAR, boundary VARCHAR, lvl INTEGER, kind VARCHAR, g GEOMETRY)`);
   await run(`INSERT INTO b VALUES
-    (1, 'QN', 'administrative', 2, 'country', ST_Union(${box(0, 50, 10, 55)}, ${box(-69, 11, -67, 13)})),
+    (1, 'QN', 'administrative', 2, 'country', ST_Union(ST_Union(${box(0, 50, 10, 55)}, ${box(-69, 11, -67, 13)}), ${box(-64, 17, -63, 18)})),
+    (8, 'QL', 'administrative', 3, 'region', ST_Union(${box(0, 50, 10, 55)}, ${box(-64, 17, -63, 18)})),
+    (9, 'Q25528', 'administrative', 8, 'locality', ${box(-63.6, 17.4, -63.4, 17.6)}),
     (2, 'QP', 'administrative', 4, 'region', ${box(0, 50, 10, 55)}),
     (3, 'Q25396', 'administrative', 8, 'locality', ${box(-68.5, 11.5, -67.5, 12.5)}),
     (4, 'QX', 'administrative', 2, 'country', ST_Union(${box(20, 40, 30, 50)}, ST_Union(${box(60, -50, 70, -40)}, ${box(40, -16, 43, -12)}))),
@@ -75,11 +78,13 @@ test("places of any level in a continent of their own (ANY): out of their countr
   await run(`CREATE TABLE biso AS SELECT * FROM b WHERE false`);
   await run(`CREATE TABLE pts (oid BIGINT, name VARCHAR, name_en VARCHAR, place VARCHAR, wikidata VARCHAR, g GEOMETRY)`);
   await run(`CREATE TABLE rels (oid BIGINT, name VARCHAR, name_en VARCHAR, place VARCHAR, wikidata VARCHAR)`);
-  const facts = { countries: { QN: ["Q46"], QX: ["Q46"] }, regions: { QY: ["Q46"], Q129003: ["Q15", "Q51"] }, names: {} };
+  const facts = { countries: { QN: ["Q46"], QX: ["Q46"] }, regions: { QY: ["Q46"], QL: ["Q46"], Q129003: ["Q15", "Q51"] }, names: {} };
   await writeContinents({ run, all, step: () => {}, facts });
   const at = async (name, x, y) => (await all(`SELECT ST_Intersects(g, ST_Point(${x}, ${y})) AS hit FROM cont WHERE name = '${name}'`))[0]?.hit ?? false;
   // Bonaire, and the sea round it: North America's, not Europe's.
   assert.deepEqual(await Promise.all([at("North America", -68, 12), at("North America", -68.8, 12), at("Europe", -68, 12), at("Europe", 5, 52)]), [true, true, false, true]);
+  // Saba and the sea round it: North America's; L's sea further off, Europe's.
+  assert.deepEqual(await Promise.all([at("North America", -63.5, 17.5), at("North America", -63.3, 17.5), at("Europe", -63.3, 17.5), at("Europe", -63.1, 17.9)]), [true, true, false, true]);
   // The Scattered Islands: Africa's alone; the rest of the territory, Antarctica's alone.
   assert.deepEqual(await Promise.all([at("Africa", 41.5, -14), at("Antarctica", 41.5, -14), at("Antarctica", 65, -45), at("Africa", 65, -45)]), [true, false, true, false]);
 });
