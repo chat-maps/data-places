@@ -33,7 +33,15 @@ const COUNTRY = { Q37362: ["Q48"] };
 // - A region it gives none, where its neighbours of the same kind have one: Indonesia's
 //   Papuan provinces, of which it gives Papua and Southwest Papua Oceania, not the four cut
 //   from them in 2022.
-const REGION = { Q5096: ["Q55643"], Q12486766: ["Q55643"], Q61439296: ["Q55643"], Q112810104: ["Q55643"] };
+// - A region it gives two, not cut by its own regions: the French Southern and Antarctic
+//   Lands, Africa and Antarctica; its islands, Antarctica's (Kerguelen, Crozet), but the
+//   Scattered Islands (ANY).
+const REGION = { Q5096: ["Q55643"], Q12486766: ["Q55643"], Q61439296: ["Q55643"], Q112810104: ["Q55643"], Q129003: ["Q51"] };
+// - Places of any admin level that are in a continent of their own, apart from their
+//   country's and any region around them: the Caribbean Netherlands' islands (Bonaire,
+//   Saba, Sint Eustatius: municipalities, in no province), in North America; the Scattered
+//   Islands, off Madagascar, in Africa.
+export const ANY = { Q25396: ["Q49"], Q25528: ["Q49"], Q26180: ["Q49"], Q190571: ["Q15"] };
 
 /** About 5 km, in degrees: coarse and small (Asia 46 kB of GeoJSON gzipped; at 1 km, 125 kB,
  * and of half a million towns and villages, 190 in no continent, not 188). */
@@ -60,7 +68,7 @@ export function factRows(facts) {
     for (const c of cs) country.push([q, c]);
     for (const c of cs.length === 1 ? cs : REST[q] || []) rest.push([q, c]);
   }
-  for (const [q, list] of Object.entries({ ...facts.regions, ...REGION })) for (const c of ours(list)) region.push([q, c]);
+  for (const [q, list] of Object.entries({ ...facts.regions, ...REGION, ...ANY })) for (const c of ours(list)) region.push([q, c]);
   return { country, rest, region };
 }
 
@@ -98,24 +106,36 @@ SELECT oid, CASE WHEN ST_NPoints(g) > 4096 THEN unnest(ST_Dump(ST_Subdivide(g, 4
 CREATE OR REPLACE TABLE cregion AS
 SELECT r.oid, r.wikidata, any_value(r.g) AS g, min(c.oid) AS country
 FROM (SELECT oid, wikidata, g, ST_PointOnSurface(g) AS pt FROM b
-      WHERE boundary = 'administrative' AND lvl BETWEEN 3 AND 4 AND wikidata IN (SELECT wikidata FROM cf_region)) r
+      WHERE boundary = 'administrative' AND wikidata IN (SELECT wikidata FROM cf_region)
+        AND (lvl BETWEEN 3 AND 4 OR wikidata IN (${Object.keys(ANY).map((q) => `'${q}'`).join(", ")}))) r
 JOIN ccpiece c ON ST_Intersects(c.g, r.pt)
 GROUP BY r.oid, r.wikidata`);
   // The regions a country is cut by: all with continents, in a country in more than one;
   // else those with one it isn't in.
   await run(`
-CREATE OR REPLACE TABLE coff AS
+CREATE OR REPLACE TABLE coff0 AS
 SELECT r.oid, r.wikidata, r.g, c.wikidata AS country
 FROM cregion r JOIN ccountry c ON c.oid = r.country
 WHERE (SELECT count(*) FROM cf_country k WHERE k.wikidata = c.wikidata) > 1
    OR EXISTS (SELECT 1 FROM cf_region f WHERE f.wikidata = r.wikidata
               AND NOT EXISTS (SELECT 1 FROM cf_country k WHERE k.wikidata = c.wikidata AND k.cont = f.cont))`);
+  // (A region of ANY's taken out of a region cut out around it: the Scattered Islands
+  // are not with the rest of the French Southern and Antarctic Lands.)
+  await run(`
+CREATE OR REPLACE TABLE coff AS
+SELECT o.oid, o.wikidata, CASE WHEN n.g IS NULL THEN o.g ELSE ST_Difference(o.g, n.g) END AS g, o.country
+FROM coff0 o LEFT JOIN (
+  SELECT o.oid, ST_Union_Agg(i.g) AS g FROM coff0 o JOIN coff0 i
+    ON i.country = o.country AND i.oid <> o.oid AND i.wikidata IN (${Object.keys(ANY).map((q) => `'${q}'`).join(", ")})
+    AND o.wikidata NOT IN (${Object.keys(ANY).map((q) => `'${q}'`).join(", ")}) AND ST_Contains(o.g, ST_PointOnSurface(i.g))
+  GROUP BY o.oid) n USING (oid);
+DROP TABLE coff0`);
   // A country's pieces, each in its continents: the regions cut out, and the rest (its
   // polygons, but slivers along the regions' edges). A polygon of the rest in none of the
   // country's other regions, open sea or islands that are no region (the territorial sea
-  // around Guadeloupe, the country's, not the region's; Bonaire; Wake Island), is with the
-  // region of its country nearest it: in its continents, if one cut out (Curaçao's, for
-  // Bonaire), else the country's. (Not the country's biggest polygon, whatever its regions.)
+  // around Guadeloupe, the country's, not the region's; Wake Island), is with the region
+  // of its country nearest it: in its continents, if one cut out (Bonaire's, for the sea
+  // around it), else the country's. (Not the country's biggest polygon, whatever its regions.)
   await run(`
 CREATE OR REPLACE TABLE crest AS
 SELECT wikidata AS country, row_number() OVER () AS i, g, row_number() OVER (PARTITION BY wikidata ORDER BY ST_Area(g) DESC) = 1 AS main FROM (
