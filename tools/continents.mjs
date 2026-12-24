@@ -39,9 +39,9 @@ const COUNTRY = { Q37362: ["Q48"] };
 const REGION = { Q5096: ["Q55643"], Q12486766: ["Q55643"], Q61439296: ["Q55643"], Q112810104: ["Q55643"], Q129003: ["Q51"] };
 // - Places of any admin level that are in a continent of their own, apart from their
 //   country's and any region around them: the Caribbean Netherlands' islands (Bonaire,
-//   Saba, Sint Eustatius: municipalities, in no province), in North America; the Scattered
-//   Islands, off Madagascar, in Africa.
-export const ANY = { Q25396: ["Q49"], Q25528: ["Q49"], Q26180: ["Q49"], Q190571: ["Q15"] };
+//   Saba, Sint Eustatius: municipalities, in no province) and France's Saint-Martin and
+//   Saint-Barthélemy, in North America; the Scattered Islands, off Madagascar, in Africa.
+export const ANY = { Q25396: ["Q49"], Q25528: ["Q49"], Q26180: ["Q49"], Q126125: ["Q49"], Q25362: ["Q49"], Q190571: ["Q15"] };
 
 /** About 5 km, in degrees: coarse and small (Asia 46 kB of GeoJSON gzipped; at 1 km, 125 kB,
  * and of half a million towns and villages, 190 in no continent, not 188). */
