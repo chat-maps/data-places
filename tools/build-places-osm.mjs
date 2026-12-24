@@ -39,6 +39,8 @@
 //   recreation ground or sports centre (not a building) for sport=skiing.
 // - Parts of places: districts, neighbourhoods, suburbs and the like drawn as
 //   areas (see tools/place-parts.mjs), found by the boundary file's step.
+// - Continents: unions of the countries and regions, by Wikidata's facts
+//   (tools/continents.mjs).
 // Relations whose rings don't close or cross (China's, mid-edit) are drawn
 // from their ways, closing the gaps; see closeGaps in osm-relations.mjs.
 //
@@ -59,6 +61,7 @@ import { indexLines, buildIndex, writeIndex, exportPlaces, onePerItem } from "./
 import { writeBoundaries } from "./boundaries.mjs";
 import { insertParts } from "./place-parts.mjs";
 import { upload } from "./upload.mjs";
+import { CONTINENTS } from "./continents.mjs";
 import { DESTINATIONS_FILTER, PLACES_FILTER } from "./osm-filters.mjs";
 
 const args = process.argv.slice(2);
@@ -473,7 +476,9 @@ CREATE OR REPLACE TABLE q AS
 SELECT 'Q' || id AS wikidata, qrank FROM sqlite_scan('${qrankFile}', 'qrank')
 WHERE 'Q' || id IN (SELECT wikidata FROM b UNION SELECT node_wikidata FROM b UNION SELECT wikidata FROM p_only UNION SELECT wikidata FROM d
   -- (Every relation's: the parts of places, tools/boundaries.mjs bsub, are ranked too.)
-  UNION SELECT wikidata FROM rels)`);
+  UNION SELECT wikidata FROM rels
+  -- (And the continents', tools/continents.mjs.)
+  UNION SELECT unnest([${Object.keys(CONTINENTS).map((q) => `'${q}'`).join(", ")}]))`);
 
 // Which destinations: named, and 20 ha or more or well known (QRank 10,000 and
 // up keeps Russell Square; a Wikidata item alone doesn't: dozens of tiny
@@ -537,6 +542,12 @@ mkdirSync(boundariesDir, { recursive: true });
 await writeBoundaries({ run, all, step, outDir: boundariesDir });
 // Parts of places, from the boundary file's tables: what they are and where.
 await insertParts({ run });
+// Continents (tools/continents.mjs, made with the boundary file).
+await run(`
+INSERT INTO out
+SELECT c.osm, c.name, c.name_en, c.kind, NULL, NULL, NULL, q.qrank,
+  ST_XMin(c.g), ST_YMin(c.g), ST_XMax(c.g), ST_YMax(c.g), NULL, c.wikidata, false
+FROM cont c LEFT JOIN q USING (wikidata)`);
 // One place per Wikidata item (Kraków the city, not the district around it too).
 await onePerItem(run);
 
