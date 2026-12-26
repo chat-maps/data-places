@@ -59,6 +59,10 @@ test("a region's lines are those whose box meets it, however big", async () => {
     const got = await linesIn("https://h/cells.bin", box, { fetch, gap: i % 2 ? 0 : 65536 });
     assert.deepEqual(got.lines, lines.filter((l) => meets(l, box)).sort(), `region ${box}`);
     assert.equal(got.meta.maxZoom, 6);
+    // Two boxes, one far off or over the first: those that meet either, once.
+    const two = [box, i % 3 ? [w / 2, s / 2, w / 2 + size, s / 2 + size] : [w, s, w + size / 2, s + size / 2]];
+    const both = await linesIn("https://h/cells.bin", two, { fetch });
+    assert.deepEqual(both.lines, lines.filter((l) => two.some((b) => meets(l, b))).sort(), `regions ${two}`);
   }
 });
 
@@ -91,6 +95,16 @@ test("a region's own place index: its places, found as in the whole one", async 
   assert.deepEqual(await search("waterloo"), ["r2"]);
   assert.deepEqual(await search("kitchener"), ["r1"]);
   assert.deepEqual(await search("ontario"), ["r3"]);
+
+  // Of two boxes, Kitchener's and Belgium's: not what's between them.
+  const two = [kw, [4.3, 50.6, 4.5, 50.8]], round = [-80.62, 43.38, 4.5, 50.8];
+  const parts = await regionIndex(two, { index: "https://h/places/latest.json", fetch });
+  assert.deepEqual([parts.lines, parts.pointer.region, parts.pointer.boxes], [4, round, two]);
+  const apart = await openPlaces("x", { fetch: host({ x: parts.bytes }).fetch });
+  assert.deepEqual([apart.meta.region, apart.meta.boxes, apart.meta.places], [round, two, 4]);
+  // (One in a list: as it alone.)
+  assert.deepEqual(await regionIndex([kw], { index: "https://h/places/latest.json", fetch }), r);
+  await assert.rejects(regionIndex([], { index: "https://h/places/latest.json", fetch }), /no boxes/);
 
   // A pointer from before cell files: an error saying so.
   files["https://h/old.json"] = new TextEncoder().encode(JSON.stringify({ url: "https://h/places/x.bin" }));

@@ -33,12 +33,13 @@ export function meets(line: string, [w, s, e, n]: number[]): boolean;
  * and directory, then the cells that may hold them, as few requests as the
  * cells' places allow (cells at most `gap` bytes apart are read together).
  * @param {string} url  the cell file (the pointer's `cells`)
- * @param {number[]} bbox  [w, s, e, n]
+ * @param {number[] | number[][]} bbox  [w, s, e, n], or several: the lines that
+ *   meet any of them, each once
  * @param {{fetch?: typeof fetch, gap?: number}} [opts]
  * @returns {Promise<{meta: object, lines: string[], bytes: number}>}  meta: the
  *   file's; bytes: how many were read
  */
-export function linesIn(url: string, bbox: number[], { fetch, gap }?: {
+export function linesIn(url: string, bbox: number[] | number[][], { fetch, gap }?: {
     fetch?: typeof globalThis.fetch;
     gap?: number;
 }): Promise<{
@@ -51,3 +52,4 @@ export const CELL_FORMAT: "place-cells-1";
 export const CELL_MAGIC: number[];
 export const CELL_VERSION: 1;
 export const CELL_HEADER_BYTES: 16;
+export function boxesOf(region: number[] | number[][]): number[][];
