@@ -92,16 +92,25 @@ export function meets(line, [w, s, e, n]) {
 }
 
 /**
+ * A region's boxes: its own, or the one it is.
+ * @param {number[] | number[][]} region  [w, s, e, n], or several
+ * @returns {number[][]}
+ */
+export const boxesOf = (region) => (typeof region[0] === "number" ? [region] : region);
+
+/**
  * The lines of a cell file whose box meets bbox, read by range: the header
  * and directory, then the cells that may hold them, as few requests as the
  * cells' places allow (cells at most `gap` bytes apart are read together).
  * @param {string} url  the cell file (the pointer's `cells`)
- * @param {number[]} bbox  [w, s, e, n]
+ * @param {number[] | number[][]} bbox  [w, s, e, n], or several: the lines that
+ *   meet any of them, each once
  * @param {{fetch?: typeof fetch, gap?: number}} [opts]
  * @returns {Promise<{meta: object, lines: string[], bytes: number}>}  meta: the
  *   file's; bytes: how many were read
  */
 export async function linesIn(url, bbox, { fetch = globalThis.fetch, gap = 65536 } = {}) {
+  const boxes = boxesOf(bbox);
   let bytes = 0;
   const read = async (offset, length) => {
     const res = await fetch(url, { headers: { Range: `bytes=${offset}-${offset + length - 1}` } });
@@ -126,7 +135,7 @@ export async function linesIn(url, bbox, { fetch = globalThis.fetch, gap = 65536
   const wanted = [];
   let at = start;
   for (let z = 0; z <= meta.maxZoom; z++) {
-    const inside = cellsFor(bbox, z);
+    const near = boxes.map((b) => cellsFor(b, z)), inside = (number) => near.some((f) => f(number));
     const numbers = [];
     for (let n = r.uint(), number = 0; n > 0; n--) numbers.push((number += r.uint()));
     for (const number of numbers) {
@@ -148,7 +157,7 @@ export async function linesIn(url, bbox, { fetch = globalThis.fetch, gap = 65536
   await Promise.all(runs.map(async (run) => {
     const got = await read(run.offset, run.length);
     for (const [o, l] of run.cells) {
-      for (const line of fromColumns(utf8.decode(await inflate(got.subarray(o - run.offset, o - run.offset + l))))) if (meets(line, bbox)) lines.push(line);
+      for (const line of fromColumns(utf8.decode(await inflate(got.subarray(o - run.offset, o - run.offset + l))))) if (boxes.some((b) => meets(line, b))) lines.push(line);
     }
   }));
   return { meta, lines: lines.sort(), bytes };
